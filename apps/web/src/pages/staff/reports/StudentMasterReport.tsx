@@ -5,6 +5,8 @@ import type { Department, PlacementStatus } from "@placement-app/types";
 import { useAuth } from "../../../auth/AuthContext";
 import { useStudentsDirectory } from "../../../lib/studentsDirectoryLib";
 import { useSelectedDriveCountByStudent, effectivePlacementStatus } from "../../../lib/applicantsLib";
+import { useAllOffers } from "../../../lib/offersManagementLib";
+import { useDrivesById } from "../../../lib/graduateBatchLib";
 import { downloadCsv } from "../../../lib/csv";
 import { Card } from "../../../components/ui/Card";
 import { Badge } from "../../../components/ui/Badge";
@@ -31,6 +33,8 @@ export default function StudentMasterReport() {
   const { appUser } = useAuth();
   const rawStudents = useStudentsDirectory(appUser);
   const selectedDriveCountByStudent = useSelectedDriveCountByStudent(appUser);
+  const offers = useAllOffers(appUser);
+  const drivesById = useDrivesById();
   const [deptFilter, setDeptFilter] = useState<Department | "">("");
   const [statusFilter, setStatusFilter] = useState<PlacementStatus | "">("");
   const [batchFilter, setBatchFilter] = useState<number | "">("");
@@ -44,6 +48,22 @@ export default function StudentMasterReport() {
     if (!rawStudents || !selectedDriveCountByStudent) return null;
     return rawStudents.map((s) => ({ ...s, placementStatus: effectivePlacementStatus(s, selectedDriveCountByStudent.get(s.uid) ?? 0) }));
   }, [rawStudents, selectedDriveCountByStudent]);
+
+  // Every company a student has an offer from, deduped and comma-joined —
+  // "placed" alone doesn't say which company, and that's usually the next
+  // thing this report gets asked for.
+  const companyNamesByStudent = useMemo(() => {
+    const byStudent = new Map<string, Set<string>>();
+    for (const o of offers ?? []) {
+      const company = drivesById?.[o.driveId]?.companyName;
+      if (!company) continue;
+      if (!byStudent.has(o.studentId)) byStudent.set(o.studentId, new Set());
+      byStudent.get(o.studentId)!.add(company);
+    }
+    const result = new Map<string, string>();
+    for (const [uid, companies] of byStudent) result.set(uid, Array.from(companies).sort((a, b) => a.localeCompare(b)).join(", "));
+    return result;
+  }, [offers, drivesById]);
 
   const batchYears = useMemo(() => {
     if (!students) return [];
@@ -70,7 +90,7 @@ export default function StudentMasterReport() {
     if (!filtered) return;
     downloadCsv(
       "student-master-report.csv",
-      ["Roll No", "Name", "Department", "Batch", "CGPA", "Backlogs", "Placement Status", "Verified", "Phone", "College Email", "Personal Email", "Trainings"],
+      ["Roll No", "Name", "Department", "Batch", "CGPA", "Backlogs", "Company", "Placement Status", "Verified", "Phone", "College Email", "Personal Email", "Trainings"],
       filtered.map((s) => [
         s.rollNo,
         s.name,
@@ -78,6 +98,7 @@ export default function StudentMasterReport() {
         s.batchYear,
         s.cgpa,
         s.activeBacklogs,
+        companyNamesByStudent.get(s.uid) ?? "",
         s.placementStatus,
         s.verifiedByFaculty ? "Yes" : "No",
         s.studentPhone ?? "",
@@ -166,6 +187,7 @@ export default function StudentMasterReport() {
                   <th className="py-2 pr-4">College Email</th>
                   <th className="py-2 pr-4">CGPA</th>
                   <th className="py-2 pr-4">Backlogs</th>
+                  <th className="py-2 pr-4">Company</th>
                   <th className="py-2 pr-4">Status</th>
                   <th className="py-2 pr-4">Verified</th>
                   <th className="py-2 pr-4">Trainings</th>
@@ -180,6 +202,7 @@ export default function StudentMasterReport() {
                     <td className="py-2 pr-4 text-slate-600">{s.email ?? ""}</td>
                     <td className="py-2 pr-4 text-slate-600">{s.cgpa}</td>
                     <td className="py-2 pr-4 text-slate-600">{s.activeBacklogs}</td>
+                    <td className="py-2 pr-4 text-slate-600">{companyNamesByStudent.get(s.uid) || "—"}</td>
                     <td className="py-2 pr-4">
                       <Badge variant={PLACEMENT_BADGE[s.placementStatus]}>{s.placementStatus.replace("_", " ")}</Badge>
                     </td>
@@ -189,7 +212,7 @@ export default function StudentMasterReport() {
                 ))}
                 {filtered.length === 0 && (
                   <tr>
-                    <td colSpan={9} className="py-6 text-center text-sm text-slate-400">
+                    <td colSpan={10} className="py-6 text-center text-sm text-slate-400">
                       No students match these filters.
                     </td>
                   </tr>
