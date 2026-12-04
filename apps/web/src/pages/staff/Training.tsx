@@ -73,6 +73,8 @@ function CreateBatchForm({ onDone }: { onDone: () => void }) {
   const [departments, setDepartments] = useState<Department[]>(["CSE"]);
   const [batchYear, setBatchYear] = useState(new Date().getFullYear());
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [rollNoText, setRollNoText] = useState("");
+  const [notFound, setNotFound] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -98,6 +100,30 @@ function CreateBatchForm({ onDone }: { onDone: () => void }) {
 
   function clearAllSelected() {
     setSelectedIds([]);
+  }
+
+  // Merges into whatever's already checked, same convention as every other
+  // roll-no import in this app — pasting a list doesn't wipe out students
+  // already picked by hand. Only matched against eligibleStudents (this
+  // batch's own department+year pool), not the whole roster, so a typo'd
+  // roll number can't quietly pull in a student from the wrong department.
+  function handleFindStudents() {
+    const rollNoToUid = new Map(eligibleStudents.map((s) => [s.rollNo.trim().toLowerCase(), s.uid]));
+    const requested = rollNoText
+      .split(/[\n,\t]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const missing: string[] = [];
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      for (const rollNo of requested) {
+        const uid = rollNoToUid.get(rollNo.toLowerCase());
+        if (uid) next.add(uid);
+        else missing.push(rollNo);
+      }
+      return Array.from(next);
+    });
+    setNotFound(missing);
   }
 
   async function handleSubmit(e: FormEvent) {
@@ -196,6 +222,28 @@ function CreateBatchForm({ onDone }: { onDone: () => void }) {
             </label>
           ))}
         </div>
+
+        {eligibleStudents.length > 0 && (
+          <div className="mt-2">
+            <label className={labelClass}>Or paste roll numbers to add to the selection — one per line, or comma/tab separated</label>
+            <textarea
+              rows={3}
+              value={rollNoText}
+              onChange={(e) => setRollNoText(e.target.value)}
+              placeholder={"24PA1A0501\n24PA1A0502\n24PA1A0503"}
+              className="w-full rounded-lg border border-slate-300 p-2 font-mono text-xs focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
+            />
+            <Button type="button" variant="secondary" onClick={handleFindStudents} className="mt-2 !px-3 !py-1.5 text-xs">
+              Add to selection
+            </Button>
+            {notFound.length > 0 && (
+              <p className="mt-2 flex items-start gap-1.5 text-xs text-amber-700">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                Not found in {departments.join("/") || "this department"}, batch {batchYear}: {notFound.join(", ")}
+              </p>
+            )}
+          </div>
+        )}
       </div>
 
       {error && <p className="text-sm text-red-600">{error}</p>}
@@ -221,6 +269,8 @@ function EditBatchForm({ batch, onDone }: { batch: TrainingBatch; onDone: () => 
   const [departments, setDepartments] = useState<Department[]>(departmentsOf(batch));
   const [batchYear, setBatchYear] = useState(batch.batchYear);
   const [selectedIds, setSelectedIds] = useState<string[]>(batch.studentIds);
+  const [rollNoText, setRollNoText] = useState("");
+  const [notFound, setNotFound] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -246,6 +296,26 @@ function EditBatchForm({ batch, onDone }: { batch: TrainingBatch; onDone: () => 
 
   function clearAllSelected() {
     setSelectedIds([]);
+  }
+
+  // Same merge-into-existing-selection convention as CreateBatchForm above.
+  function handleFindStudents() {
+    const rollNoToUid = new Map(eligibleStudents.map((s) => [s.rollNo.trim().toLowerCase(), s.uid]));
+    const requested = rollNoText
+      .split(/[\n,\t]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const missing: string[] = [];
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      for (const rollNo of requested) {
+        const uid = rollNoToUid.get(rollNo.toLowerCase());
+        if (uid) next.add(uid);
+        else missing.push(rollNo);
+      }
+      return Array.from(next);
+    });
+    setNotFound(missing);
   }
 
   async function handleSubmit(e: FormEvent) {
@@ -336,6 +406,28 @@ function EditBatchForm({ batch, onDone }: { batch: TrainingBatch; onDone: () => 
             </label>
           ))}
         </div>
+
+        {eligibleStudents.length > 0 && (
+          <div className="mt-2">
+            <label className={labelClass}>Or paste roll numbers to add to the selection — one per line, or comma/tab separated</label>
+            <textarea
+              rows={3}
+              value={rollNoText}
+              onChange={(e) => setRollNoText(e.target.value)}
+              placeholder={"24PA1A0501\n24PA1A0502\n24PA1A0503"}
+              className="w-full rounded-lg border border-slate-300 p-2 font-mono text-xs focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
+            />
+            <Button type="button" variant="secondary" onClick={handleFindStudents} className="mt-2 !px-3 !py-1.5 text-xs">
+              Add to selection
+            </Button>
+            {notFound.length > 0 && (
+              <p className="mt-2 flex items-start gap-1.5 text-xs text-amber-700">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                Not found in {departments.join("/") || "this department"}, batch {batchYear}: {notFound.join(", ")}
+              </p>
+            )}
+          </div>
+        )}
       </div>
 
       {error && <p className="text-sm text-red-600">{error}</p>}
