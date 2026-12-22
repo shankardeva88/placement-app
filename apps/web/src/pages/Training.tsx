@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { BookOpen, ChevronDown, ChevronUp, KeyRound } from "lucide-react";
-import type { AttendanceStatus, TrainingBatch } from "@placement-app/types";
+import type { AttendanceStatus, SkillTrack, TrainingBatch } from "@placement-app/types";
 import { useAuth } from "../auth/AuthContext";
 import { useMyTraining, useMyAssessments } from "../lib/trainingLib";
 import type { AssessmentWithScore, SessionWithAttendance } from "../lib/trainingLib";
@@ -21,6 +21,26 @@ const ATTENDANCE_BADGE: Record<AttendanceStatus, BadgeVariant> = {
   absent: "danger",
   late: "warning",
 };
+
+type BatchStatus = "ongoing" | "completed";
+
+const BATCH_STATUS_BADGE: Record<BatchStatus, BadgeVariant> = {
+  ongoing: "warning",
+  completed: "success",
+};
+
+/** Same derivation as the staff-side Training page (that batch has no
+ * status field of its own either) — a batch with no sessions yet counts
+ * as "ongoing" (about to start, not finished); otherwise it's "completed"
+ * once every session's date has passed, judged against the start of today
+ * so a session scheduled for later today still counts as ongoing. */
+function getBatchStatus(sessions: { session: { date: number } }[]): BatchStatus {
+  if (sessions.length === 0) return "ongoing";
+  const latest = Math.max(...sessions.map((s) => s.session.date));
+  const todayStart = new Date();
+  todayStart.setHours(0, 0, 0, 0);
+  return latest < todayStart.getTime() ? "completed" : "ongoing";
+}
 
 function CheckInAction({ sessionId }: { sessionId: string }) {
   const { firebaseUser, student } = useAuth();
@@ -107,6 +127,7 @@ function TrainingBatchCard({
   // whether they still need to check in somewhere.
   const [expanded, setExpanded] = useState(false);
   const pendingCheckIn = sessions.some((s) => !s.attendance);
+  const status = useMemo(() => getBatchStatus(sessions), [sessions]);
   const sortedSessions = useMemo(() => sessions.slice().sort((a, b) => a.session.date - b.session.date), [sessions]);
 
   // Same calculation as the coordinator/mentor Training Reports: only
@@ -185,6 +206,7 @@ function TrainingBatchCard({
           <p className="text-sm capitalize text-slate-500">{batch.skillTrack.replace("_", " ")}</p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          <Badge variant={BATCH_STATUS_BADGE[status]}>{status}</Badge>
           <Badge variant="neutral">
             {sessions.length} session{sessions.length === 1 ? "" : "s"}
           </Badge>
@@ -302,12 +324,47 @@ export default function Training() {
   const { student } = useAuth();
   const batches = useMyTraining(student?.uid);
   const assessments = useMyAssessments(student?.uid);
+  const [statusFilter, setStatusFilter] = useState<BatchStatus | "">("");
+  const [skillTrackFilter, setSkillTrackFilter] = useState<SkillTrack | "">("");
+
+  // Every batch assigned so far — ongoing and long-finished ones alike —
+  // used to show up in one flat list with no way to narrow it down, same
+  // "ongoing" status badge every batch now gets, just with a filter on top.
+  const batchesWithStatus = useMemo(
+    () => (batches ?? []).map((b) => ({ ...b, status: getBatchStatus(b.sessions) })),
+    [batches]
+  );
+
+  // Only the skill tracks/statuses actually present — hides the dropdown
+  // entirely for a student whose every batch is e.g. still ongoing, same
+  // convention as every other "only show if it'd narrow something" filter
+  // in this app.
+  const skillTrackOptions = useMemo(
+    () => Array.from(new Set(batchesWithStatus.map((b) => b.batch.skillTrack))).sort((a, b) => a.localeCompare(b)),
+    [batchesWithStatus]
+  );
+  const statusOptions = useMemo(
+    () => Array.from(new Set(batchesWithStatus.map((b) => b.status))).sort((a, b) => a.localeCompare(b)),
+    [batchesWithStatus]
+  );
+
+  const filteredBatches = useMemo(
+    () =>
+      batchesWithStatus.filter(
+        (b) => (!statusFilter || b.status === statusFilter) && (!skillTrackFilter || b.batch.skillTrack === skillTrackFilter)
+      ),
+    [batchesWithStatus, statusFilter, skillTrackFilter]
+  );
 
   return (
     <div>
       <PageHeader
         title="Training"
-        subtitle="Your assigned batches, sessions, and attendance."
+        subtitle={
+          batches && filteredBatches.length !== batches.length
+            ? `${filteredBatches.length} of ${batches.length} batch(es) shown`
+            : "Your assigned batches, sessions, and attendance."
+        }
         icon={BookOpen}
         gradient="from-amber-500 to-orange-600"
       />
@@ -318,8 +375,45 @@ export default function Training() {
         <EmptyState icon={BookOpen} title="No training batches assigned yet" />
       )}
 
+      {batches !== null && batches.length > 0 && (statusOptions.length > 1 || skillTrackOptions.length > 1) && (
+        <div className="mb-4 flex flex-wrap gap-3">
+          {statusOptions.length > 1 && (
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as BatchStatus | "")}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
+            >
+              <option value="">All statuses</option>
+              {statusOptions.map((s) => (
+                <option key={s} value={s}>
+                  {s === "ongoing" ? "Ongoing" : "Completed"}
+                </option>
+              ))}
+            </select>
+          )}
+          {skillTrackOptions.length > 1 && (
+            <select
+              value={skillTrackFilter}
+              onChange={(e) => setSkillTrackFilter(e.target.value as SkillTrack | "")}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm capitalize focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
+            >
+              <option value="">All skill tracks</option>
+              {skillTrackOptions.map((t) => (
+                <option key={t} value={t} className="capitalize">
+                  {t.replace("_", " ")}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+      )}
+
+      {batches !== null && batches.length > 0 && filteredBatches.length === 0 && (
+        <EmptyState icon={BookOpen} title="No batches match this filter" />
+      )}
+
       <div className="space-y-4">
-        {batches?.map(({ batch, sessions }) => (
+        {filteredBatches.map(({ batch, sessions }) => (
           <TrainingBatchCard
             key={batch.batchId}
             batch={batch}
