@@ -99,9 +99,10 @@ function CheckInAction({ sessionId }: { sessionId: string }) {
 // One dot per session (not per day — a day can hold more than one, and
 // each is its own attendance record) so this stays exactly as granular as
 // the day-wise matrix coordinators/mentors already see, just condensed
-// into something glanceable without expanding the card. Grey means the
-// session hasn't happened yet; a lighter grey means it has but nothing
-// was ever marked.
+// into something glanceable without expanding the card. Only ever called
+// with an already-held session (TrainingBatchCard filters out future ones
+// before this point) — the >now branch is just a defensive fallback, not
+// a case this card actually shows. Grey means held but never marked.
 function dayStripColor(session: SessionWithAttendance["session"], attendance: SessionWithAttendance["attendance"]): string {
   if (session.date > Date.now()) return "bg-slate-200";
   if (!attendance) return "bg-slate-300";
@@ -126,24 +127,29 @@ function TrainingBatchCard({
   // own badge so a student doesn't have to expand every batch just to see
   // whether they still need to check in somewhere.
   const [expanded, setExpanded] = useState(false);
-  const pendingCheckIn = sessions.some((s) => !s.attendance);
+  // Only sessions that have actually happened — a scheduled-but-not-yet-run
+  // session has no attendance to show, and a future session's natural
+  // "unmarked" state used to look identical to a missed check-in on an
+  // already-held one (the day strip and "Check-in pending" badge both
+  // counted it). Everything in this card past this point works off
+  // heldSessions, not the full (past + future) `sessions` prop.
+  const heldSessions = useMemo(() => sessions.filter((s) => s.session.date <= Date.now()), [sessions]);
+  const pendingCheckIn = heldSessions.some((s) => !s.attendance);
   const status = useMemo(() => getBatchStatus(sessions), [sessions]);
-  const sortedSessions = useMemo(() => sessions.slice().sort((a, b) => a.session.date - b.session.date), [sessions]);
+  const sortedSessions = useMemo(() => heldSessions.slice().sort((a, b) => a.session.date - b.session.date), [heldSessions]);
 
   // Same calculation as the coordinator/mentor Training Reports: only
   // sessions that have already happened count toward the total (upcoming
   // ones would make the percentage look artificially low), and late counts
   // as attended.
   const { heldCount, attendedCount, attendancePct } = useMemo(() => {
-    const now = Date.now();
-    const held = sessions.filter((s) => s.session.date <= now);
-    const attended = held.filter((s) => s.attendance?.status === "present" || s.attendance?.status === "late").length;
+    const attended = heldSessions.filter((s) => s.attendance?.status === "present" || s.attendance?.status === "late").length;
     return {
-      heldCount: held.length,
+      heldCount: heldSessions.length,
       attendedCount: attended,
-      attendancePct: held.length > 0 ? Math.round((attended / held.length) * 100) : null,
+      attendancePct: heldSessions.length > 0 ? Math.round((attended / heldSessions.length) * 100) : null,
     };
-  }, [sessions]);
+  }, [heldSessions]);
 
   // Same date filter as the coordinator-side batch view — jump straight to
   // one day instead of scrolling a multi-day training's full session list.
@@ -154,15 +160,15 @@ function TrainingBatchCard({
   // sorts its own copy rather than relying on insertion order.
   const dateOptions = useMemo(() => {
     const firstSeenAt = new Map<string, number>();
-    for (const s of sessions) {
+    for (const s of heldSessions) {
       const key = dateKey(s.session.date);
       if (!firstSeenAt.has(key)) firstSeenAt.set(key, s.session.date);
     }
     return Array.from(firstSeenAt.keys()).sort((a, b) => firstSeenAt.get(b)! - firstSeenAt.get(a)!);
-  }, [sessions]);
+  }, [heldSessions]);
   const visibleSessions = useMemo(
-    () => (dateFilter ? sessions.filter((s) => dateKey(s.session.date) === dateFilter) : sessions),
-    [sessions, dateFilter]
+    () => (dateFilter ? heldSessions.filter((s) => dateKey(s.session.date) === dateFilter) : heldSessions),
+    [heldSessions, dateFilter]
   );
 
   // Grouped by calendar day instead of one flat list — a multi-day training
@@ -208,7 +214,7 @@ function TrainingBatchCard({
         <div className="flex shrink-0 items-center gap-2">
           <Badge variant={BATCH_STATUS_BADGE[status]}>{status}</Badge>
           <Badge variant="neutral">
-            {sessions.length} session{sessions.length === 1 ? "" : "s"}
+            {heldSessions.length} session{heldSessions.length === 1 ? "" : "s"}
           </Badge>
           {attendancePct !== null && (
             <Badge variant={attendancePct >= 75 ? "warning" : "danger"}>
@@ -271,8 +277,10 @@ function TrainingBatchCard({
       )}
 
       {expanded &&
-        (sessions.length === 0 ? (
-          <p className="mt-4 text-sm text-slate-500">No sessions scheduled yet.</p>
+        (heldSessions.length === 0 ? (
+          <p className="mt-4 text-sm text-slate-500">
+            {sessions.length > 0 ? "No sessions held yet — check back once the first one happens." : "No sessions scheduled yet."}
+          </p>
         ) : (
           <div className={assessments.length > 0 ? "mt-4 border-t border-slate-200 pt-4" : "mt-4"}>
             <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Sessions</h4>
@@ -282,7 +290,7 @@ function TrainingBatchCard({
                 onChange={(e) => setDateFilter(e.target.value)}
                 className="mt-3 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
               >
-                <option value="">All dates ({sessions.length} sessions)</option>
+                <option value="">All dates ({heldSessions.length} sessions)</option>
                 {dateOptions.map((d) => (
                   <option key={d} value={d}>
                     {d}
