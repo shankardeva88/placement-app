@@ -201,6 +201,16 @@ export function parseNumber(raw: string): number | undefined {
   return isNaN(n) ? undefined : n;
 }
 
+/** Current Semester specifically — a sheet column for this is at least as
+ * often "Sem 3"/"Semester 3"/"3rd Sem" as a bare "3", and parseNumber (a
+ * plain parseFloat) rejects all of those outright since they don't start
+ * with a digit. Pulls out the first run of digits instead, so the word
+ * around it doesn't matter. */
+export function parseSemesterNumber(raw: string): number | undefined {
+  const match = raw.match(/\d+/);
+  return match ? Number(match[0]) : undefined;
+}
+
 export interface ParsedStudentRow {
   rowIndex: number; // 1-based within the pasted data, for error display
   rollNo: string;
@@ -318,7 +328,7 @@ export function parseStudentRows(headers: string[], rawRows: string[][]): ParseR
     // not blocking: now that bulk import covers every batch year (not just
     // a graduating CSE roster), a bad value shouldn't stop the whole row.
     const currentSemesterRaw = get(row, "currentSemester");
-    const currentSemester = currentSemesterRaw ? parseNumber(currentSemesterRaw) : undefined;
+    const currentSemester = currentSemesterRaw ? parseSemesterNumber(currentSemesterRaw) : undefined;
     if (currentSemesterRaw && currentSemester == null) warnings.push(`Semester "${currentSemesterRaw}" isn't a number — defaulted to 8`);
 
     const dateOfBirth = parseIndianDate(get(row, "dateOfBirth"));

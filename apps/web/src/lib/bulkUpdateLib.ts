@@ -2,7 +2,7 @@ import { ref, update, serverTimestamp } from "firebase/database";
 import { db } from "../firebase/config";
 import { DB_NODES } from "@placement-app/types";
 import type { Department, Student } from "@placement-app/types";
-import { normalizeHeader, parseDepartment, parseEntranceType, parseGender, parseIndianDate, parseNumber } from "./bulkImportLib";
+import { normalizeHeader, parseDepartment, parseEntranceType, parseGender, parseIndianDate, parseNumber, parseSemesterNumber } from "./bulkImportLib";
 
 const INSTITUTION_ROLES = new Set(["dean", "principal", "cpo", "admin"]);
 
@@ -174,7 +174,7 @@ export function parseStudentUpdateRows(headers: string[], rawRows: string[][]): 
       return n == null ? { value: undefined, warning: `Batch year "${raw}" isn't a number — skipped` } : { value: n };
     });
     setIfPresent("currentSemester", (raw) => {
-      const n = parseNumber(raw);
+      const n = parseSemesterNumber(raw);
       return n == null ? { value: undefined, warning: `Current semester "${raw}" isn't a number — skipped` } : { value: n };
     });
     setIfPresent("activeBacklogs", (raw) => {
