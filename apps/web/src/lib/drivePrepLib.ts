@@ -32,9 +32,20 @@ export function useMentorDirectory(appUser: AppUser | null): AppUser[] | null {
         })
       );
       const uids = Array.from(new Set(uidSets.flat()));
-      const userSnaps = await Promise.all(uids.map((uid) => get(ref(db, `${DB_NODES.users}/${uid}`))));
+      // allSettled, not all — a single denied/missing per-uid read (a
+      // deactivated account, a stale mentorIndex entry) used to reject the
+      // whole batch and leave every OTHER mentor unresolved too, which is
+      // exactly what made a faculty_mentor's own name show up as a raw uid
+      // on a mentee's profile once their department had more than one
+      // mentor and the rules denied even one of those reads (see the
+      // $uid .read rule's comment above).
+      const results = await Promise.allSettled(uids.map((uid) => get(ref(db, `${DB_NODES.users}/${uid}`))));
       if (cancelled) return;
-      setMentors(userSnaps.filter((s) => s.exists()).map((s) => s.val() as AppUser));
+      setMentors(
+        results
+          .filter((r): r is PromiseFulfilledResult<Awaited<ReturnType<typeof get>>> => r.status === "fulfilled" && r.value.exists())
+          .map((r) => r.value.val() as AppUser)
+      );
     }
 
     load();

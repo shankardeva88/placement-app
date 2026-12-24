@@ -62,15 +62,23 @@
     "users": {
       ".read": "auth != null && ( root.child('users').child(auth.uid).child('role').val() === 'dean' || root.child('users').child(auth.uid).child('role').val() === 'principal' || root.child('users').child(auth.uid).child('role').val() === 'cpo' || root.child('users').child(auth.uid).child('role').val() === 'admin' )",
       "$uid": {
-        // Coordinator/hod can also read another staff member's /users record
-        // when its department matches their own — unlike a student's
-        // /users record (no department field, see the comment below),
-        // hod/coordinator/faculty_mentor records DO carry department
-        // directly on /users (see createStaffAccount in staffAuthActions.ts),
-        // so this can't accidentally match a student. Needed for
-        // useMentorDirectory (drivePrepLib.ts) to work for dept-scoped roles
-        // — it was silently broken for coordinator/hod before this (each
-        // per-uid get() denied, Promise.all rejected, picker stuck loading).
+        // Coordinator/hod/faculty_mentor can also read another staff
+        // member's /users record when its department matches their own —
+        // unlike a student's /users record (no department field, see the
+        // comment below), hod/coordinator/faculty_mentor records DO carry
+        // department directly on /users (see createStaffAccount in
+        // staffAuthActions.ts), so this can't accidentally match a student.
+        // Needed for useMentorDirectory (drivePrepLib.ts) to work for
+        // dept-scoped roles — it was silently broken for coordinator/hod
+        // before this (each per-uid get() denied, Promise.all rejected,
+        // picker stuck loading). faculty_mentor was missing from this
+        // branch even though useMentorDirectory is used by that role too
+        // (Mentee Info's "View full profile" → StudentDetail.tsx, Mentor
+        // Tools) — same Promise.all-rejects-on-one-denied-read failure
+        // mode, which showed up as the raw mentor uid (a hex string)
+        // instead of their name under Academics, for every mentee, since
+        // the whole mentor-directory fetch failed as soon as the
+        // department had more than one mentor.
         //
         // A student can likewise read any *staff* record (not another
         // student's) in their own department — needed so MentorProgress.tsx
@@ -80,7 +88,7 @@
         // would need a mentorMapping composite-key index that doesn't exist;
         // "any staff in my own department" is the same tradeoff already made
         // for mockInterviewModules/trainingBatches elsewhere in this file.
-        ".read": "auth != null && (auth.uid === $uid || root.child('users').child(auth.uid).child('role').val() === 'dean' || root.child('users').child(auth.uid).child('role').val() === 'principal' || root.child('users').child(auth.uid).child('role').val() === 'cpo' || root.child('users').child(auth.uid).child('role').val() === 'admin' || ( ( root.child('users').child(auth.uid).child('role').val() === 'coordinator' || root.child('users').child(auth.uid).child('role').val() === 'hod' ) && data.child('department').val() === root.child('users').child(auth.uid).child('department').val() ) || ( root.child('users').child(auth.uid).child('role').val() === 'student' && data.child('role').val() !== 'student' && data.child('department').val() === root.child('students').child(auth.uid).child('department').val() ) )",
+        ".read": "auth != null && (auth.uid === $uid || root.child('users').child(auth.uid).child('role').val() === 'dean' || root.child('users').child(auth.uid).child('role').val() === 'principal' || root.child('users').child(auth.uid).child('role').val() === 'cpo' || root.child('users').child(auth.uid).child('role').val() === 'admin' || ( ( root.child('users').child(auth.uid).child('role').val() === 'coordinator' || root.child('users').child(auth.uid).child('role').val() === 'hod' || root.child('users').child(auth.uid).child('role').val() === 'faculty_mentor' ) && data.child('department').val() === root.child('users').child(auth.uid).child('department').val() ) || ( root.child('users').child(auth.uid).child('role').val() === 'student' && data.child('role').val() !== 'student' && data.child('department').val() === root.child('students').child(auth.uid).child('department').val() ) )",
         // Coordinator/hod can also create (not edit/delete/promote) a brand
         // new faculty_mentor account — Mentor Tools' Add Mentor form. Scoped
         // tightly: role must be exactly 'faculty_mentor' (can't be used to
