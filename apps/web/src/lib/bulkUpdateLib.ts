@@ -2,7 +2,7 @@ import { ref, update, serverTimestamp } from "firebase/database";
 import { db } from "../firebase/config";
 import { DB_NODES } from "@placement-app/types";
 import type { Department, Student } from "@placement-app/types";
-import { normalizeHeader, parseDepartment, parseEntranceType, parseGender, parseIndianDate, parseNumber, parseSemesterNumber } from "./bulkImportLib";
+import { normalizeHeader, parseDepartment, parseEntranceType, parseGender, parseIndianDate, parseNumber, parseSemesterNumber, MAX_SGPA_SEMESTERS } from "./bulkImportLib";
 
 const INSTITUTION_ROLES = new Set(["dean", "principal", "cpo", "admin"]);
 
@@ -11,13 +11,14 @@ const INSTITUTION_ROLES = new Set(["dean", "principal", "cpo", "admin"]);
  * already seeds. Deliberately smaller than the full Student type: fields
  * with their own side effects (skills, certifications, resumeUrl, ...) stay
  * student-self-edit-only (see PersonalDetails.tsx / database.rules.json).
- * currentSemester, activeBacklogs, and cgpa are the odd ones out: kept in
- * this list (and used to silently fail for coordinator/hod on an existing
- * record until the rule was loosened — see the StudentProfileUpdate doc
- * comment in studentsDirectoryLib.ts) since after each semester's results
- * a coordinator commonly needs to correct a whole sheet's worth of
- * students at once, not one at a time through Student Detail or Academic
- * Record. */
+ * currentSemester, activeBacklogs, cgpa, and the sgpaSem1..8 pseudo-fields
+ * are the odd ones out: kept in this list (and used to silently fail for
+ * coordinator/hod on an existing record until the matching rule was
+ * loosened — see the StudentProfileUpdate doc comment in
+ * studentsDirectoryLib.ts, and database.rules.json's semesterWiseSgpa
+ * rule) since after each semester's results a coordinator commonly needs
+ * to correct a whole sheet's worth of students at once, not one at a time
+ * through Student Detail or Academic Record. */
 export const UPDATABLE_FIELDS = [
   "name",
   "email",
@@ -43,6 +44,22 @@ export const UPDATABLE_FIELDS = [
   "dateOfBirth",
   "gender",
   "photoUrl",
+  // "Sem 1"/"Sem 2"/... columns — each cell is that semester's SGPA, kept
+  // as its own flat pseudo-field (not a nested Record like Student.
+  // semesterWiseSgpa actually is) so it goes through the same HEADER_MAP/
+  // setIfPresent machinery as every other column. applyStudentUpdate below
+  // special-cases these to read/write semesterWiseSgpa/sem{N} instead of a
+  // same-named top-level field. Count must match MAX_SGPA_SEMESTERS in
+  // bulkImportLib.ts — kept as literals here (not computed) so this stays
+  // a plain string-literal union like every other UpdatableField.
+  "sgpaSem1",
+  "sgpaSem2",
+  "sgpaSem3",
+  "sgpaSem4",
+  "sgpaSem5",
+  "sgpaSem6",
+  "sgpaSem7",
+  "sgpaSem8",
 ] as const;
 export type UpdatableField = (typeof UPDATABLE_FIELDS)[number];
 
@@ -101,6 +118,15 @@ const HEADER_MAP: Record<string, UpdatableField> = {
 // the exact field names — this tool's own doc/instructions use them, so a
 // sheet built by following that naming works without any alias lookup).
 for (const field of UPDATABLE_FIELDS) HEADER_MAP[normalizeHeader(field)] = field;
+// Same per-semester aliases as bulk import ("Sem 1", "Semester 1", "Sem 1
+// SGPA", ...) — see the sgpaSem1..8 comment on UPDATABLE_FIELDS above.
+for (let i = 1; i <= MAX_SGPA_SEMESTERS; i++) {
+  const field = `sgpaSem${i}` as UpdatableField;
+  HEADER_MAP[normalizeHeader(`Sem ${i}`)] = field;
+  HEADER_MAP[normalizeHeader(`Semester ${i}`)] = field;
+  HEADER_MAP[normalizeHeader(`Sem ${i} SGPA`)] = field;
+  HEADER_MAP[normalizeHeader(`Semester ${i} SGPA`)] = field;
+}
 
 // Checked before HEADER_MAP (and returned on early) in parseStudentUpdateRows
 // — roll number is the match key, not a field to write, so it must never
@@ -177,6 +203,12 @@ export function parseStudentUpdateRows(headers: string[], rawRows: string[][]): 
       const n = parseSemesterNumber(raw);
       return n == null ? { value: undefined, warning: `Current semester "${raw}" isn't a number — skipped` } : { value: n };
     });
+    for (let sem = 1; sem <= MAX_SGPA_SEMESTERS; sem++) {
+      setIfPresent(`sgpaSem${sem}` as UpdatableField, (raw) => {
+        const n = parseNumber(raw);
+        return n == null ? { value: undefined, warning: `Sem ${sem} SGPA "${raw}" isn't a number — skipped` } : { value: n };
+      });
+    }
     setIfPresent("activeBacklogs", (raw) => {
       const n = parseNumber(raw);
       return n == null ? { value: undefined, warning: `Backlogs "${raw}" isn't a number — skipped` } : { value: n };
@@ -264,14 +296,23 @@ export interface ApplyUpdateResult {
  * case above. It's also not the student's real Firebase Auth login
  * credential either way, just a second display copy — so leaving it
  * unmirrored is a smaller inconsistency than breaking the whole row. */
+// "sgpaSem3" -> 3 — these aren't real top-level Student fields (see the
+// UPDATABLE_FIELDS comment); they stand in for semesterWiseSgpa/sem{N}.
+function sgpaSemesterOf(field: UpdatableField): number | null {
+  const match = /^sgpaSem(\d+)$/.exec(field);
+  return match ? Number(match[1]) : null;
+}
+
 export async function applyStudentUpdate(
   existing: Student,
   values: ParsedUpdateRow["values"],
   actor: { role: string; department?: Department }
 ): Promise<ApplyUpdateResult> {
-  let changedFields = (Object.keys(values) as UpdatableField[]).filter(
-    (field) => String(values[field]) !== String(existing[field as keyof Student] ?? "")
-  );
+  let changedFields = (Object.keys(values) as UpdatableField[]).filter((field) => {
+    const sem = sgpaSemesterOf(field);
+    const existingValue = sem != null ? existing.semesterWiseSgpa?.[`sem${sem}`] : existing[field as keyof Student];
+    return String(values[field]) !== String(existingValue ?? "");
+  });
 
   const skippedFields: string[] = [];
   const newDept = values.department as Department | undefined;
@@ -285,7 +326,11 @@ export async function applyStudentUpdate(
   if (changedFields.length === 0) return { changedFields, skippedFields };
 
   const updates: Record<string, unknown> = { [`${DB_NODES.students}/${existing.uid}/updatedAt`]: serverTimestamp() };
-  for (const field of changedFields) updates[`${DB_NODES.students}/${existing.uid}/${field}`] = values[field];
+  for (const field of changedFields) {
+    const sem = sgpaSemesterOf(field);
+    const path = sem != null ? `semesterWiseSgpa/sem${sem}` : field;
+    updates[`${DB_NODES.students}/${existing.uid}/${path}`] = values[field];
+  }
 
   if (movingDept && canMoveDept) {
     updates[`${DB_NODES.departmentIndex}/${existing.department}/${existing.uid}`] = null;

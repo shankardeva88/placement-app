@@ -91,6 +91,20 @@ const HEADER_MAP: Record<string, string> = {
   [normalizeHeader("Password")]: "password",
 };
 
+// A sheet's academic-record section is at least as often one column per
+// semester ("Sem 1", "Sem 2", ...) as a single CGPA figure — each cell is
+// that semester's SGPA. Field names are "sgpaSem1".."sgpaSem{MAX}", kept
+// flat (not nested) so they go through the exact same HEADER_MAP/get()
+// machinery as every other column; writeStudentRecords assembles them
+// into the actual Student.semesterWiseSgpa shape below.
+export const MAX_SGPA_SEMESTERS = 8;
+for (let i = 1; i <= MAX_SGPA_SEMESTERS; i++) {
+  HEADER_MAP[normalizeHeader(`Sem ${i}`)] = `sgpaSem${i}`;
+  HEADER_MAP[normalizeHeader(`Semester ${i}`)] = `sgpaSem${i}`;
+  HEADER_MAP[normalizeHeader(`Sem ${i} SGPA`)] = `sgpaSem${i}`;
+  HEADER_MAP[normalizeHeader(`Semester ${i} SGPA`)] = `sgpaSem${i}`;
+}
+
 const DEPARTMENT_ALIASES: Record<string, Department> = {
   cse: "CSE",
   computerscience: "CSE",
@@ -222,6 +236,7 @@ export interface ParsedStudentRow {
   activeBacklogs: number;
   batchYear: number;
   currentSemester?: number; // defaults to 8 (final year) in writeStudentRecords when the column's absent
+  semesterWiseSgpa?: Record<string, number>; // { sem1: 8.2, sem2: 7.9, ... } from "Sem 1"/"Sem 2"/... columns
   studentPhone: string;
   dateOfBirth?: number;
   tenthPercentage?: number;
@@ -331,6 +346,15 @@ export function parseStudentRows(headers: string[], rawRows: string[][]): ParseR
     const currentSemester = currentSemesterRaw ? parseSemesterNumber(currentSemesterRaw) : undefined;
     if (currentSemesterRaw && currentSemester == null) warnings.push(`Semester "${currentSemesterRaw}" isn't a number — defaulted to 8`);
 
+    const semesterWiseSgpa: Record<string, number> = {};
+    for (let sem = 1; sem <= MAX_SGPA_SEMESTERS; sem++) {
+      const raw = get(row, `sgpaSem${sem}`);
+      if (!raw) continue;
+      const n = parseNumber(raw);
+      if (n == null) warnings.push(`Sem ${sem} SGPA "${raw}" isn't a number — skipped`);
+      else semesterWiseSgpa[`sem${sem}`] = n;
+    }
+
     const dateOfBirth = parseIndianDate(get(row, "dateOfBirth"));
     if (get(row, "dateOfBirth") && !dateOfBirth) warnings.push("Date of birth couldn't be parsed");
 
@@ -376,6 +400,7 @@ export function parseStudentRows(headers: string[], rawRows: string[][]): ParseR
       activeBacklogs: activeBacklogs ?? 0,
       batchYear: batchYear ?? 0, // never used: batchYear==null already pushed a blocking error above
       currentSemester,
+      semesterWiseSgpa: Object.keys(semesterWiseSgpa).length > 0 ? semesterWiseSgpa : undefined,
       studentPhone: get(row, "studentPhone"),
       dateOfBirth,
       tenthPercentage,
@@ -489,6 +514,7 @@ async function writeStudentRecords(uid: string, row: ParsedStudentRow) {
       batchYear: row.batchYear,
       ...(row.pgProgram ? { pgProgram: row.pgProgram } : {}),
       currentSemester: row.currentSemester ?? 8, // defaults to final year unless a Current Semester column says otherwise
+      ...(row.semesterWiseSgpa ? { semesterWiseSgpa: row.semesterWiseSgpa } : {}),
       cgpa: row.cgpa,
       activeBacklogs: row.activeBacklogs,
       gender: row.gender,

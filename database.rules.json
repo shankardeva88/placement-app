@@ -135,7 +135,12 @@
         // too, same department-match condition as the parent $studentId
         // rule uses for every other roster field.
         "cgpa": { ".write": "auth != null && ( $studentId === auth.uid || root.child('users').child(auth.uid).child('role').val() === 'dean' || root.child('users').child(auth.uid).child('role').val() === 'cpo' || root.child('users').child(auth.uid).child('role').val() === 'admin' || ( ( root.child('users').child(auth.uid).child('role').val() === 'coordinator' || root.child('users').child(auth.uid).child('role').val() === 'hod' ) && root.child('users').child(auth.uid).child('department').val() === (data.exists() ? data.child('department') : newData.parent().child('department')).val() ) )" },
-        "semesterWiseSgpa": { ".write": "auth != null && $studentId === auth.uid" },
+        // Widened the same way currentSemester/cgpa/activeBacklogs below
+        // already were — a coordinator correcting a whole sheet's worth of
+        // per-semester SGPA after results come out via Bulk Update
+        // (bulkUpdateLib.ts) hit this same student-self-only rule and got
+        // silently rejected before.
+        "semesterWiseSgpa": { ".write": "auth != null && ( $studentId === auth.uid || root.child('users').child(auth.uid).child('role').val() === 'dean' || root.child('users').child(auth.uid).child('role').val() === 'cpo' || root.child('users').child(auth.uid).child('role').val() === 'admin' || ( ( root.child('users').child(auth.uid).child('role').val() === 'coordinator' || root.child('users').child(auth.uid).child('role').val() === 'hod' ) && root.child('users').child(auth.uid).child('department').val() === (data.exists() ? data.child('department') : newData.parent().child('department')).val() ) )" },
         "backlogHistory": { ".write": "auth != null && $studentId === auth.uid" },
         "academicGap": { ".write": "auth != null && $studentId === auth.uid" },
         "currentSemester": { ".write": "auth != null && ( $studentId === auth.uid || root.child('users').child(auth.uid).child('role').val() === 'dean' || root.child('users').child(auth.uid).child('role').val() === 'cpo' || root.child('users').child(auth.uid).child('role').val() === 'admin' || ( ( root.child('users').child(auth.uid).child('role').val() === 'coordinator' || root.child('users').child(auth.uid).child('role').val() === 'hod' ) && root.child('users').child(auth.uid).child('department').val() === (data.exists() ? data.child('department') : newData.parent().child('department')).val() ) )" },
