@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { ChevronDown, ChevronUp, Download, GraduationCap, Plus, Search, Trash2, Upload, Users2 } from "lucide-react";
+import { ChevronDown, ChevronUp, Download, GraduationCap, Plus, Search, Trash2, Upload, UserCheck, Users2 } from "lucide-react";
 import type { AlumniPlacementStatus, AlumniRecord, Department } from "@placement-app/types";
 import { useAuth } from "../../auth/AuthContext";
 import {
@@ -11,8 +11,11 @@ import {
   bulkImportAlumni,
   parseAlumniCsv,
   ALUMNI_CSV_HEADERS,
+  bulkAssignMentors,
+  parseMentorAssignmentCsv,
+  MENTOR_ASSIGNMENT_CSV_HEADERS,
 } from "../../lib/alumniLib";
-import type { AlumniInput, ParsedAlumniRow } from "../../lib/alumniLib";
+import type { AlumniInput, ParsedAlumniRow, ParsedMentorAssignmentRow } from "../../lib/alumniLib";
 import { useStudentsDirectory } from "../../lib/studentsDirectoryLib";
 import { useAllOffers } from "../../lib/offersManagementLib";
 import { useDrivesById, buildGraduateBatchCandidates, graduateBatch, PLACEMENT_STATUS_MAP } from "../../lib/graduateBatchLib";
@@ -365,6 +368,141 @@ function BulkImport({ onDone }: { onDone: () => void }) {
   );
 }
 
+interface ResolvedAssignment {
+  row: number;
+  rollNo: string;
+  mentorName: string;
+  alumniId: string;
+  assignedMentorId: string;
+}
+
+interface AssignmentError {
+  row: number;
+  message: string;
+}
+
+/** For a spreadsheet of "RollNo, MentorName" — the shape a coordinator is
+ * likely to already have (mentor rosters tracked by name, not uid) — rather
+ * than clicking Edit on every alumnus one at a time. RollNo resolves to the
+ * same most-recently-updated record per roll number Alumni.tsx already uses
+ * elsewhere (dedupedByRollNo/alumniByRollNo); MentorName is matched
+ * case-insensitively against that record's own department's mentors only,
+ * so two different-department mentors who happen to share a name can't be
+ * confused for each other. */
+function BulkAssignMentors({ alumni, mentors, onDone }: { alumni: AlumniRecord[]; mentors: AppUser[] | null; onDone: () => void }) {
+  const { showToast } = useToast();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [parsed, setParsed] = useState<ParsedMentorAssignmentRow[] | null>(null);
+  const [assigning, setAssigning] = useState(false);
+
+  const canonicalByRollNo = useMemo(() => {
+    const map = new Map<string, AlumniRecord>();
+    for (const a of alumni) {
+      const existing = map.get(a.rollNo.trim().toUpperCase());
+      if (!existing || a.updatedAt > existing.updatedAt) map.set(a.rollNo.trim().toUpperCase(), a);
+    }
+    return map;
+  }, [alumni]);
+
+  const { resolved, errors } = useMemo(() => {
+    const resolved: ResolvedAssignment[] = [];
+    const errors: AssignmentError[] = [];
+    for (const row of parsed ?? []) {
+      if (row.errors.length > 0) {
+        errors.push({ row: row.row, message: row.errors.join("; ") });
+        continue;
+      }
+      const record = canonicalByRollNo.get(row.rollNo.trim().toUpperCase());
+      if (!record) {
+        errors.push({ row: row.row, message: `Roll No "${row.rollNo}" not found in Alumni` });
+        continue;
+      }
+      const candidates = (mentors ?? []).filter(
+        (m) => "department" in m && m.department === record.department && m.name.trim().toLowerCase() === row.mentorName.trim().toLowerCase()
+      );
+      if (candidates.length === 0) {
+        errors.push({ row: row.row, message: `Mentor "${row.mentorName}" not found in ${record.department}` });
+        continue;
+      }
+      if (candidates.length > 1) {
+        errors.push({ row: row.row, message: `Mentor name "${row.mentorName}" matches more than one mentor in ${record.department}` });
+        continue;
+      }
+      resolved.push({ row: row.row, rollNo: row.rollNo, mentorName: row.mentorName, alumniId: record.alumniId, assignedMentorId: candidates[0].uid });
+    }
+    return { resolved, errors };
+  }, [parsed, canonicalByRollNo, mentors]);
+
+  function handleDownloadTemplate() {
+    downloadCsv("alumni-mentor-assignment-template.csv", MENTOR_ASSIGNMENT_CSV_HEADERS, [["20A91A0501", "Dr. Jane Doe"]]);
+  }
+
+  function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => setParsed(parseMentorAssignmentCsv(String(reader.result)));
+    reader.readAsText(file);
+  }
+
+  async function handleAssign() {
+    if (resolved.length === 0) return;
+    setAssigning(true);
+    try {
+      const count = await bulkAssignMentors(resolved.map((r) => ({ alumniId: r.alumniId, assignedMentorId: r.assignedMentorId })));
+      showToast(`Assigned mentor for ${count} alumnus/alumni`);
+      setParsed(null);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      onDone();
+    } finally {
+      setAssigning(false);
+    }
+  }
+
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-slate-500">
+        For alumni with no live Student record (a batch bulk-imported straight into Alumni) — there's no mentor to
+        find through mentorMapping, so assign one here from a spreadsheet of roll numbers and mentor names. Matches
+        each row's mentor name against that alumnus's department.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="secondary" onClick={handleDownloadTemplate}>
+          <Download className="h-4 w-4" />
+          Download template
+        </Button>
+        <Button variant="secondary" onClick={() => fileInputRef.current?.click()}>
+          <Upload className="h-4 w-4" />
+          Upload CSV
+        </Button>
+        <input ref={fileInputRef} type="file" accept=".csv" onChange={handleFile} className="hidden" />
+      </div>
+
+      {parsed && (
+        <div className="rounded-lg bg-slate-50 p-3 text-sm">
+          <p className="font-medium text-slate-700">
+            {resolved.length} row(s) ready to assign{errors.length > 0 ? `, ${errors.length} row(s) with errors (skipped)` : ""}
+          </p>
+          {errors.length > 0 && (
+            <ul className="mt-2 max-h-32 list-inside list-disc overflow-y-auto text-xs text-red-600">
+              {errors.map((e) => (
+                <li key={e.row}>
+                  Row {e.row}: {e.message}
+                </li>
+              ))}
+            </ul>
+          )}
+          {resolved.length > 0 && (
+            <Button className="mt-3" onClick={handleAssign} loading={assigning}>
+              Assign {resolved.length} mentor(s)
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // Matches the `alumni` node's write rule exactly (coordinator/hod/dean/cpo/
 // admin — not principal, not faculty_mentor) so this section never offers an
 // action the backend would then deny.
@@ -638,7 +776,7 @@ export default function Alumni() {
   const alumni = useAllAlumni();
   const mentors = useMentorDirectory(appUser);
   const mentorNameById = useMemo(() => Object.fromEntries((mentors ?? []).map((m) => [m.uid, m.name])), [mentors]);
-  const [mode, setMode] = useState<"none" | "add" | "import" | "graduate">("none");
+  const [mode, setMode] = useState<"none" | "add" | "import" | "graduate" | "assign-mentors">("none");
   const [editingId, setEditingId] = useState<string | null>(null);
   const canGraduate = !!appUser && GRADUATE_ROLES.includes(appUser.role);
 
@@ -878,6 +1016,10 @@ export default function Alumni() {
                 <Upload className="h-4 w-4" />
                 Bulk Import
               </Button>
+              <Button variant="secondary" onClick={() => setMode("assign-mentors")}>
+                <UserCheck className="h-4 w-4" />
+                Assign Mentors
+              </Button>
               <Button onClick={() => setMode("add")}>
                 <Plus className="h-4 w-4" />
                 Add Alumnus
@@ -905,6 +1047,16 @@ export default function Alumni() {
         <Card className="mb-6">
           <h3 className="mb-4 text-base font-semibold text-slate-900">Bulk import a batch</h3>
           <BulkImport onDone={() => setMode("none")} />
+          <Button variant="secondary" className="mt-3" onClick={() => setMode("none")}>
+            Done
+          </Button>
+        </Card>
+      )}
+
+      {mode === "assign-mentors" && (
+        <Card className="mb-6">
+          <h3 className="mb-4 text-base font-semibold text-slate-900">Assign mentors in bulk</h3>
+          <BulkAssignMentors alumni={alumni ?? []} mentors={mentors} onDone={() => setMode("none")} />
           <Button variant="secondary" className="mt-3" onClick={() => setMode("none")}>
             Done
           </Button>

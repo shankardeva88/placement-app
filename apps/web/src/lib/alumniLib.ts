@@ -217,3 +217,53 @@ export function parseAlumniCsv(text: string): ParsedAlumniRow[] {
 
   return results;
 }
+
+// For bulk-assigning AlumniRecord.assignedMentorId from a plain "RollNo,
+// MentorName" spreadsheet — the shape a coordinator is likely to already
+// have on hand (mentor rosters are usually tracked by name, not uid), rather
+// than requiring the one-by-one Edit form for every row. Matching RollNo →
+// alumniId and MentorName → mentor uid happens in Alumni.tsx (it needs the
+// loaded alumni list and mentor directory, which this pure parser doesn't
+// have); this just turns CSV text into rows to match against.
+export const MENTOR_ASSIGNMENT_CSV_HEADERS = ["RollNo", "MentorName"];
+
+export interface ParsedMentorAssignmentRow {
+  row: number;
+  rollNo: string;
+  mentorName: string;
+  errors: string[];
+}
+
+export function parseMentorAssignmentCsv(text: string): ParsedMentorAssignmentRow[] {
+  const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
+  if (lines.length === 0) return [];
+  const header = parseCsvLine(lines[0]).map((h) => h.trim());
+  const results: ParsedMentorAssignmentRow[] = [];
+
+  for (let i = 1; i < lines.length; i++) {
+    const cells = parseCsvLine(lines[i]);
+    const get = (name: string) => {
+      const idx = header.indexOf(name);
+      return idx >= 0 ? (cells[idx] ?? "").trim() : "";
+    };
+    const rollNo = get("RollNo");
+    const mentorName = get("MentorName");
+    const errors: string[] = [];
+    if (!rollNo) errors.push("Missing RollNo");
+    if (!mentorName) errors.push("Missing MentorName");
+    results.push({ row: i + 1, rollNo, mentorName, errors });
+  }
+
+  return results;
+}
+
+export async function bulkAssignMentors(assignments: { alumniId: string; assignedMentorId: string }[]) {
+  const updates: Record<string, unknown> = {};
+  const now = Date.now();
+  for (const { alumniId, assignedMentorId } of assignments) {
+    updates[`${DB_NODES.alumni}/${alumniId}/assignedMentorId`] = assignedMentorId;
+    updates[`${DB_NODES.alumni}/${alumniId}/updatedAt`] = now;
+  }
+  await update(ref(db), updates);
+  return assignments.length;
+}
