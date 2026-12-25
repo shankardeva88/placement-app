@@ -33,14 +33,16 @@ const labelClass = "mb-1 block text-sm font-medium text-slate-700";
 const DEPARTMENTS: Department[] = ["CSE", "ECE", "EEE", "MECH", "CIVIL", "IT", "AI&ML", "AI&DS", "CS&BS", "OTHER"];
 const STATUSES: AlumniPlacementStatus[] = ["placed", "unplaced", "entrepreneur", "higher_studies"];
 
-const STATUS_BADGE: Record<AlumniPlacementStatus, BadgeVariant> = {
+// Exported for FacultyMentorAlumni.tsx, which reuses this badge/label map and
+// the form below rather than duplicating them.
+export const STATUS_BADGE: Record<AlumniPlacementStatus, BadgeVariant> = {
   placed: "success",
   unplaced: "neutral",
   entrepreneur: "brand",
   higher_studies: "warning",
 };
 
-const STATUS_LABEL: Record<AlumniPlacementStatus, string> = {
+export const STATUS_LABEL: Record<AlumniPlacementStatus, string> = {
   placed: "Placed",
   unplaced: "Unplaced",
   entrepreneur: "Entrepreneur",
@@ -55,7 +57,11 @@ const emptyForm: AlumniInput = {
   placementStatus: "placed",
 };
 
-function AlumniForm({
+// Exported so FacultyMentorAlumni.tsx's "update details" action (the one
+// write a mentor gets on this node — see database.rules.json) reuses the
+// exact same fields/validation instead of a second copy drifting out of
+// sync.
+export function AlumniForm({
   initial,
   onSubmit,
   onCancel,

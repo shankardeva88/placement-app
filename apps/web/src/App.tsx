@@ -27,6 +27,7 @@ const StaffDrives = lazy(() => import("./pages/staff/Drives"));
 const FacultyMentorDrives = lazy(() => import("./pages/staff/FacultyMentorDrives"));
 const FacultyMentorInternships = lazy(() => import("./pages/staff/FacultyMentorInternships"));
 const FacultyMentorOffers = lazy(() => import("./pages/staff/FacultyMentorOffers"));
+const FacultyMentorAlumni = lazy(() => import("./pages/staff/FacultyMentorAlumni"));
 const MenteeDriveStatus = lazy(() => import("./pages/staff/MenteeDriveStatus"));
 const DriveApplicants = lazy(() => import("./pages/staff/DriveApplicants"));
 const DriveEligibility = lazy(() => import("./pages/staff/DriveEligibility"));
@@ -241,6 +242,14 @@ export default function App() {
             element={
               <StaffLayoutRoute>
                 <FacultyMentorInternships />
+              </StaffLayoutRoute>
+            }
+          />
+          <Route
+            path="/staff/mentor-alumni"
+            element={
+              <StaffLayoutRoute>
+                <FacultyMentorAlumni />
               </StaffLayoutRoute>
             }
           />

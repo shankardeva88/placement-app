@@ -637,11 +637,15 @@
     // end to end — same simple full-staff-read/write pattern already used
     // for trainingBatches/notifications, no dept-scoping (see AlumniRecord
     // doc comment in packages/types for why this is a separate node from
-    // students rather than reusing it).
+    // students rather than reusing it). faculty_mentor is included here
+    // (unlike most of their other write access, which is read-only) because
+    // alumni can't log back in to update their own record once placed/
+    // joined after graduating — their mentor is the one who calls them and
+    // fills it in by hand (see FacultyMentorAlumni.tsx).
     "alumni": {
       ".read": "auth != null && root.child('users').child(auth.uid).child('role').val() !== 'student'",
       "$alumniId": {
-        ".write": "auth != null && ( root.child('users').child(auth.uid).child('role').val() === 'coordinator' || root.child('users').child(auth.uid).child('role').val() === 'hod' || root.child('users').child(auth.uid).child('role').val() === 'dean' || root.child('users').child(auth.uid).child('role').val() === 'cpo' || root.child('users').child(auth.uid).child('role').val() === 'admin' )"
+        ".write": "auth != null && ( root.child('users').child(auth.uid).child('role').val() === 'coordinator' || root.child('users').child(auth.uid).child('role').val() === 'hod' || root.child('users').child(auth.uid).child('role').val() === 'dean' || root.child('users').child(auth.uid).child('role').val() === 'cpo' || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'faculty_mentor' )"
       }
     },
 

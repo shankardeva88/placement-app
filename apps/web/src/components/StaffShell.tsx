@@ -73,6 +73,12 @@ const ADMIN_NAV_ITEMS = [...STAFF_NAV_ITEMS, MANAGE_STAFF_ITEM];
 //   - Internships: read-only, scoped to this mentor's own mentees —
 //     FacultyMentorInternships.tsx, same split as Drives above (create/
 //     edit/delete stays on /staff/internships, coordinator/hod-tier).
+//   - Alumni: the one exception to "operations stay coordinator/hod-tier"
+//     above — FacultyMentorAlumni.tsx, scoped to this mentor's own mentees
+//     who've since graduated, IS write-capable (see database.rules.json's
+//     alumni write rule), because alumni have no login of their own to
+//     update their record after landing an offer or finishing joining post-
+//     graduation — their mentor is the one who calls them and fills it in.
 //   - Training: read-only — FacultyMentorTraining.tsx, NOT the same page as
 //     coordinator/hod (/staff/training, which has batch/session creation and
 //     attendance-marking/QR-check-in actions). A mentor isn't the one
@@ -93,6 +99,7 @@ const FACULTY_MENTOR_NAV_ITEMS = [
   { to: "/staff/mentor-drives", label: "Drives", icon: Briefcase },
   { to: "/staff/mentor-offers", label: "Offers", icon: FileText },
   { to: "/staff/mentor-internships", label: "Internships", icon: Building2 },
+  { to: "/staff/mentor-alumni", label: "Alumni", icon: Users2 },
   { to: "/staff/mentor-training", label: "Training", icon: BookOpen },
   { to: "/staff/mentor-tools", label: "Mentor Tools", icon: GraduationCap },
   { to: "/staff/mock-evaluations", label: "Mock Interview Modules", icon: ClipboardCheck },
