@@ -45,11 +45,11 @@ const ADMIN_NAV_ITEMS = [...STAFF_NAV_ITEMS, MANAGE_STAFF_ITEM];
 
 // faculty_mentor's actual job is owning ~10-12 assigned mentees — regular
 // follow-up on their academics/placement/attendance/activities and parent
-// communication (see Mentor Tools → My Mentees) — not drive *operations*
-// (creating/editing drives, applicants, Offers, managing Notifications,
-// Alumni, batch/session scheduling — coordinator/hod-tier, see the
-// database.rules.json write restrictions). So they get a deliberately
-// short, mentee-scoped menu:
+// communication (see Mentor Tools → My Mentees) — not drive/offer
+// *operations* (creating/editing drives, applicants, recording/editing
+// offers, managing Notifications, Alumni, batch/session scheduling —
+// coordinator/hod-tier, see the database.rules.json write restrictions).
+// So they get a deliberately short, mentee-scoped menu:
 //   - Dashboard: mentee-focused summary, not the department-wide operational
 //     one coordinator/hod see (StaffDashboard.tsx branches on role).
 //   - Mentee Info: browse a mentee's full profile (contact, academics,
@@ -66,6 +66,10 @@ const ADMIN_NAV_ITEMS = [...STAFF_NAV_ITEMS, MANAGE_STAFF_ITEM];
 //     the full details a coordinator entered — FacultyMentorDrives.tsx, a
 //     separate page from /staff/drives (which has create/edit/status
 //     actions with no role gate — deliberately not linked here).
+//   - Offers: read-only, scoped to this mentor's own mentees —
+//     FacultyMentorOffers.tsx, same split as Drives above (recording/
+//     editing an offer, and the joining-report verify action, stay on
+//     /staff/offers, coordinator/hod-tier).
 //   - Internships: read-only, scoped to this mentor's own mentees —
 //     FacultyMentorInternships.tsx, same split as Drives above (create/
 //     edit/delete stays on /staff/internships, coordinator/hod-tier).
@@ -87,6 +91,7 @@ const FACULTY_MENTOR_NAV_ITEMS = [
   { to: "/staff/mentee-info", label: "Mentee Info", icon: Users },
   { to: "/staff/mentee-drive-status", label: "Mentee Drive Status", icon: ListChecks },
   { to: "/staff/mentor-drives", label: "Drives", icon: Briefcase },
+  { to: "/staff/mentor-offers", label: "Offers", icon: FileText },
   { to: "/staff/mentor-internships", label: "Internships", icon: Building2 },
   { to: "/staff/mentor-training", label: "Training", icon: BookOpen },
   { to: "/staff/mentor-tools", label: "Mentor Tools", icon: GraduationCap },
