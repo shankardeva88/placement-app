@@ -21,6 +21,13 @@ const inputClass =
   "w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500";
 const labelClass = "mb-1 block text-sm font-medium text-slate-700";
 
+// "Update"/"Add another offer" open a form near the top of the page, but
+// get clicked from inside a person's card further down the list — without
+// this, the form renders off-screen above the scroll position.
+function scrollIntoViewOnMount(node: HTMLDivElement | null) {
+  if (node) node.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
 interface AlumniRow {
   key: string;
   student: Student | null;
@@ -322,53 +329,57 @@ export default function FacultyMentorAlumni() {
       </div>
 
       {editingRecord && (
-        <Card className="mb-6">
-          <h3 className="mb-4 text-base font-semibold text-slate-900">Update alumnus details</h3>
-          <AlumniForm initial={editingRecord} onSubmit={handleSaveEdit} onCancel={() => setEditingId(null)} />
-        </Card>
+        <div ref={scrollIntoViewOnMount}>
+          <Card className="mb-6">
+            <h3 className="mb-4 text-base font-semibold text-slate-900">Update alumnus details</h3>
+            <AlumniForm initial={editingRecord} onSubmit={handleSaveEdit} onCancel={() => setEditingId(null)} />
+          </Card>
+        </div>
       )}
 
       {addingOfferFor && (
-        <Card className="mb-6">
-          <h3 className="mb-4 text-base font-semibold text-slate-900">
-            {addingOfferFor.record ? `Add another offer for ${addingOfferFor.name}` : `Add alumni record for ${addingOfferFor.name}`}
-          </h3>
-          {addingOfferFor.record && (
-            <p className="mb-4 text-sm text-slate-500">
-              For a second (or third) offer at a different company — this adds a new record, it doesn't replace the
-              existing one(s).
-            </p>
-          )}
+        <div ref={scrollIntoViewOnMount}>
+          <Card className="mb-6">
+            <h3 className="mb-4 text-base font-semibold text-slate-900">
+              {addingOfferFor.record ? `Add another offer for ${addingOfferFor.name}` : `Add alumni record for ${addingOfferFor.name}`}
+            </h3>
+            {addingOfferFor.record && (
+              <p className="mb-4 text-sm text-slate-500">
+                For a second (or third) offer at a different company — this adds a new record, it doesn't replace the
+                existing one(s).
+              </p>
+            )}
 
-          {candidateOffersFor.length > 0 && (
-            <div className="mb-4 space-y-2 rounded-lg bg-slate-50 p-3">
-              <p className="text-sm font-medium text-slate-700">Already on file from before they graduated:</p>
-              {candidateOffersFor.map((o) => (
-                <div key={o.offerId} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white p-2">
-                  <p className="text-sm text-slate-600">
-                    {drivesById?.[o.driveId]?.companyName ?? o.driveId} — {o.designation} · {o.ctc} LPA
-                  </p>
-                  <Button variant="secondary" onClick={() => handleUseOffer(o)} className="!px-2.5 !py-1 text-xs">
-                    Use this offer
-                  </Button>
-                </div>
-              ))}
-              <p className="text-xs text-slate-500">...or fill in a different company by hand below.</p>
-            </div>
-          )}
+            {candidateOffersFor.length > 0 && (
+              <div className="mb-4 space-y-2 rounded-lg bg-slate-50 p-3">
+                <p className="text-sm font-medium text-slate-700">Already on file from before they graduated:</p>
+                {candidateOffersFor.map((o) => (
+                  <div key={o.offerId} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white p-2">
+                    <p className="text-sm text-slate-600">
+                      {drivesById?.[o.driveId]?.companyName ?? o.driveId} — {o.designation} · {o.ctc} LPA
+                    </p>
+                    <Button variant="secondary" onClick={() => handleUseOffer(o)} className="!px-2.5 !py-1 text-xs">
+                      Use this offer
+                    </Button>
+                  </div>
+                ))}
+                <p className="text-xs text-slate-500">...or fill in a different company by hand below.</p>
+              </div>
+            )}
 
-          <AlumniForm
-            seed={{
-              rollNo: addingOfferFor.rollNo,
-              name: addingOfferFor.name,
-              department: addingOfferFor.department ?? "CSE",
-              batchYear: addingOfferFor.batchYear ?? new Date().getFullYear(),
-              assignedMentorId: firebaseUser?.uid,
-            }}
-            onSubmit={handleAddOffer}
-            onCancel={() => setAddingOfferFor(null)}
-          />
-        </Card>
+            <AlumniForm
+              seed={{
+                rollNo: addingOfferFor.rollNo,
+                name: addingOfferFor.name,
+                department: addingOfferFor.department ?? "CSE",
+                batchYear: addingOfferFor.batchYear ?? new Date().getFullYear(),
+                assignedMentorId: firebaseUser?.uid,
+              }}
+              onSubmit={handleAddOffer}
+              onCancel={() => setAddingOfferFor(null)}
+            />
+          </Card>
+        </div>
       )}
 
       <Card className="mb-4">

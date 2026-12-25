@@ -33,6 +33,14 @@ import { PageHeader } from "../../components/ui/PageHeader";
 
 const inputClass =
   "w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500";
+
+// Edit opens a form near the top of the page, but "Edit" itself is clicked
+// from inside a company group or the full list further down — without
+// this, the form renders off-screen above the scroll position and it looks
+// like nothing happened until you scroll up to find it by hand.
+function scrollIntoViewOnMount(node: HTMLDivElement | null) {
+  if (node) node.scrollIntoView({ behavior: "smooth", block: "start" });
+}
 const labelClass = "mb-1 block text-sm font-medium text-slate-700";
 
 const DEPARTMENTS: Department[] = ["CSE", "ECE", "EEE", "MECH", "CIVIL", "IT", "AI&ML", "AI&DS", "CS&BS", "OTHER"];
@@ -1070,10 +1078,12 @@ export default function Alumni() {
       )}
 
       {editingRecord && (
-        <Card className="mb-6">
-          <h3 className="mb-4 text-base font-semibold text-slate-900">Edit alumnus</h3>
-          <AlumniForm initial={editingRecord} mentors={mentors} onSubmit={handleEdit} onCancel={() => setEditingId(null)} />
-        </Card>
+        <div ref={scrollIntoViewOnMount}>
+          <Card className="mb-6">
+            <h3 className="mb-4 text-base font-semibold text-slate-900">Edit alumnus</h3>
+            <AlumniForm initial={editingRecord} mentors={mentors} onSubmit={handleEdit} onCancel={() => setEditingId(null)} />
+          </Card>
+        </div>
       )}
 
       <Card className="mb-4">
