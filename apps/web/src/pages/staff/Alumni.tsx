@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { ChevronDown, ChevronUp, Download, GraduationCap, Plus, Search, Trash2, Upload, UserCheck, Users2 } from "lucide-react";
-import type { AlumniPlacementStatus, AlumniRecord, Department } from "@placement-app/types";
+import type { AlumniPlacementStatus, AlumniRecord, Department, Offer, Student } from "@placement-app/types";
 import { useAuth } from "../../auth/AuthContext";
 import {
   useAllAlumni,
@@ -686,12 +686,14 @@ function AlumniGroup({
   mentorNameById,
   onEdit,
   onDelete,
+  onAddOffer,
 }: {
   title: string;
   records: AlumniRecord[];
   mentorNameById: Record<string, string>;
   onEdit: (alumniId: string) => void;
   onDelete: (alumniId: string) => void;
+  onAddOffer: (record: AlumniRecord) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const placedCount = records.filter((a) => a.placementStatus === "placed").length;
@@ -768,6 +770,9 @@ function AlumniGroup({
                 <button onClick={() => onEdit(a.alumniId)} className="text-xs font-medium text-brand-700 hover:underline">
                   Edit
                 </button>
+                <button onClick={() => onAddOffer(a)} className="text-xs font-medium text-brand-700 hover:underline">
+                  Add another offer
+                </button>
                 <button
                   onClick={() => onDelete(a.alumniId)}
                   className="flex items-center gap-1 text-xs font-medium text-slate-400 hover:text-red-600"
@@ -790,8 +795,16 @@ export default function Alumni() {
   const alumni = useAllAlumni();
   const mentors = useMentorDirectory(appUser);
   const mentorNameById = useMemo(() => Object.fromEntries((mentors ?? []).map((m) => [m.uid, m.name])), [mentors]);
+  const students = useStudentsDirectory(appUser);
+  const offers = useAllOffers(appUser);
+  const drivesById = useDrivesById();
   const [mode, setMode] = useState<"none" | "add" | "import" | "graduate" | "assign-mentors">("none");
   const [editingId, setEditingId] = useState<string | null>(null);
+  // Reuses whichever record the "Add another offer" button was clicked
+  // on just for its rollNo/name/department/batchYear — same approach as
+  // FacultyMentorAlumni.tsx's addingOfferFor, just seeded from a full
+  // AlumniRecord here instead of a synthetic row.
+  const [addingOfferFor, setAddingOfferFor] = useState<AlumniRecord | null>(null);
   const canGraduate = !!appUser && GRADUATE_ROLES.includes(appUser.role);
 
   const [search, setSearch] = useState("");
@@ -912,6 +925,53 @@ export default function Alumni() {
       });
   }, [filtered, duplicatesOnly, duplicateRollNoSet]);
 
+  // All records per rollNo (unfiltered by the search/dept/etc filters above,
+  // since "Add another offer" needs to know about every existing offer for
+  // this person regardless of what's currently on screen) — used below to
+  // exclude companies that already have a record when suggesting offers.
+  const alumniRecordsByRollNo = useMemo(() => {
+    const map = new Map<string, AlumniRecord[]>();
+    for (const a of alumni ?? []) {
+      if (!map.has(a.rollNo)) map.set(a.rollNo, []);
+      map.get(a.rollNo)!.push(a);
+    }
+    return map;
+  }, [alumni]);
+
+  const studentsByRollNo = useMemo(() => {
+    const map = new Map<string, Student>();
+    for (const s of students ?? []) map.set(s.rollNo, s);
+    return map;
+  }, [students]);
+
+  const offersByStudentUid = useMemo(() => {
+    const map = new Map<string, Offer[]>();
+    for (const o of offers ?? []) {
+      if (!map.has(o.studentId)) map.set(o.studentId, []);
+      map.get(o.studentId)!.push(o);
+    }
+    return map;
+  }, [offers]);
+
+  // Same idea as FacultyMentorAlumni.tsx's candidateOffersFor — an offer the
+  // student already has on file (from before they graduated) is almost
+  // always the "second offer" being added here, so suggest it instead of
+  // making the coordinator retype company/designation/CTC/offer letter by
+  // hand. Excludes companies that already have an Alumni record for this
+  // roll number.
+  const candidateOffersFor = useMemo(() => {
+    if (!addingOfferFor) return [];
+    const student = studentsByRollNo.get(addingOfferFor.rollNo);
+    if (!student) return [];
+    const existingCompanies = new Set(
+      (alumniRecordsByRollNo.get(addingOfferFor.rollNo) ?? []).map((a) => (a.companyName ?? "").trim().toLowerCase()).filter(Boolean)
+    );
+    return (offersByStudentUid.get(student.uid) ?? []).filter((o) => {
+      const companyName = drivesById?.[o.driveId]?.companyName ?? "";
+      return !existingCompanies.has(companyName.trim().toLowerCase());
+    });
+  }, [addingOfferFor, studentsByRollNo, alumniRecordsByRollNo, offersByStudentUid, drivesById]);
+
   async function handleAdd(input: AlumniInput) {
     if (!firebaseUser) return;
     await createAlumniRecord(input, firebaseUser.uid);
@@ -924,6 +984,34 @@ export default function Alumni() {
     await updateAlumniRecord(editingId, input);
     showToast("Alumnus updated");
     setEditingId(null);
+  }
+
+  async function handleAddOffer(input: AlumniInput) {
+    if (!firebaseUser) return;
+    await createAlumniRecord(input, firebaseUser.uid);
+    showToast("Offer added");
+    setAddingOfferFor(null);
+  }
+
+  async function handleUseOffer(offer: Offer) {
+    if (!addingOfferFor || !firebaseUser) return;
+    await createAlumniRecord(
+      {
+        rollNo: addingOfferFor.rollNo,
+        name: addingOfferFor.name,
+        department: addingOfferFor.department,
+        batchYear: addingOfferFor.batchYear,
+        placementStatus: "placed",
+        companyName: drivesById?.[offer.driveId]?.companyName,
+        designation: offer.designation,
+        ctc: offer.ctc,
+        offerLetterUrl: offer.offerLetterUrl,
+        assignedMentorId: addingOfferFor.assignedMentorId,
+      },
+      firebaseUser.uid
+    );
+    showToast("Offer added");
+    setAddingOfferFor(null);
   }
 
   async function handleDelete(alumniId: string) {
@@ -1086,6 +1174,48 @@ export default function Alumni() {
         </div>
       )}
 
+      {addingOfferFor && (
+        <div ref={scrollIntoViewOnMount}>
+          <Card className="mb-6">
+            <h3 className="mb-4 text-base font-semibold text-slate-900">Add another offer for {addingOfferFor.name}</h3>
+            <p className="mb-4 text-sm text-slate-500">
+              For a second (or third) offer at a different company — this adds a new record, it doesn't replace the
+              existing one(s).
+            </p>
+
+            {candidateOffersFor.length > 0 && (
+              <div className="mb-4 space-y-2 rounded-lg bg-slate-50 p-3">
+                <p className="text-sm font-medium text-slate-700">Already on file from before they graduated:</p>
+                {candidateOffersFor.map((o) => (
+                  <div key={o.offerId} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white p-2">
+                    <p className="text-sm text-slate-600">
+                      {drivesById?.[o.driveId]?.companyName ?? o.driveId} — {o.designation} · {o.ctc} LPA
+                    </p>
+                    <Button variant="secondary" onClick={() => handleUseOffer(o)} className="!px-2.5 !py-1 text-xs">
+                      Use this offer
+                    </Button>
+                  </div>
+                ))}
+                <p className="text-xs text-slate-500">...or fill in a different company by hand below.</p>
+              </div>
+            )}
+
+            <AlumniForm
+              seed={{
+                rollNo: addingOfferFor.rollNo,
+                name: addingOfferFor.name,
+                department: addingOfferFor.department,
+                batchYear: addingOfferFor.batchYear,
+                assignedMentorId: addingOfferFor.assignedMentorId,
+              }}
+              mentors={mentors}
+              onSubmit={handleAddOffer}
+              onCancel={() => setAddingOfferFor(null)}
+            />
+          </Card>
+        </div>
+      )}
+
       <Card className="mb-4">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 lg:grid-cols-6">
           <div className="lg:col-span-2">
@@ -1203,6 +1333,7 @@ export default function Alumni() {
               mentorNameById={mentorNameById}
               onEdit={setEditingId}
               onDelete={handleDelete}
+              onAddOffer={setAddingOfferFor}
             />
           ))}
         </div>
@@ -1249,6 +1380,15 @@ export default function Alumni() {
                         <div className="flex items-center gap-2">
                           <button onClick={() => setEditingId(a.alumniId)} className="text-xs font-medium text-brand-700 hover:underline">
                             Edit
+                          </button>
+                          <button
+                            onClick={() => {
+                              const record = alumni?.find((r) => r.alumniId === a.alumniId);
+                              if (record) setAddingOfferFor(record);
+                            }}
+                            className="text-xs font-medium text-brand-700 hover:underline"
+                          >
+                            Add another offer
                           </button>
                           <button onClick={() => handleDelete(a.alumniId)} className="text-slate-400 hover:text-red-600" aria-label="Delete">
                             <Trash2 className="h-3.5 w-3.5" />
