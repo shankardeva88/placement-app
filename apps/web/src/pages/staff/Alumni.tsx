@@ -1073,6 +1073,10 @@ export default function Alumni() {
       .map(([rollNo, records]) => {
         const canonical = records.reduce((best, r) => (r.updatedAt > best.updatedAt ? r : best), records[0]);
         const offers = records.filter((r) => r.placementStatus === "placed" && r.companyName);
+        // A person can have several records (one per offer) and only some
+        // of them have a mentor assigned — any one of them having it means
+        // the person has a mentor, so don't only look at the canonical row.
+        const assignedMentorId = records.find((r) => r.assignedMentorId)?.assignedMentorId;
         return {
           rollNo,
           alumniId: canonical.alumniId,
@@ -1084,6 +1088,7 @@ export default function Alumni() {
           notes: canonical.notes,
           offerCount: offers.length,
           companiesLabel: offers.map((o) => `${o.companyName}${o.ctc != null ? ` (${o.ctc} LPA)` : ""}`).join("; "),
+          assignedMentorId,
         };
       })
       .sort((a, b) => b.batchYear - a.batchYear || a.rollNo.localeCompare(b.rollNo));
@@ -1363,6 +1368,7 @@ export default function Alumni() {
                   <th className="py-2 pr-4">Batch</th>
                   <th className="py-2 pr-4">Status</th>
                   <th className="py-2 pr-4">Company / Details</th>
+                  <th className="py-2 pr-4">Mentor</th>
                   <th className="py-2 pr-4"></th>
                 </tr>
               </thead>
@@ -1384,6 +1390,9 @@ export default function Alumni() {
                             : "—")}
                         {a.placementStatus === "higher_studies" && (a.higherStudiesDetails || "—")}
                         {(a.placementStatus === "unplaced" || a.placementStatus === "entrepreneur") && (a.notes || "—")}
+                      </td>
+                      <td className="py-2 pr-4 text-slate-600">
+                        {a.assignedMentorId ? mentorNameById[a.assignedMentorId] ?? "—" : "—"}
                       </td>
                       <td className="py-2 pr-4">
                         <div className="flex items-center gap-2">
@@ -1409,7 +1418,7 @@ export default function Alumni() {
                 })}
                 {fullListRows?.length === 0 && (
                   <tr>
-                    <td colSpan={7} className="py-6 text-center text-sm text-slate-400">
+                    <td colSpan={8} className="py-6 text-center text-sm text-slate-400">
                       No alumni match your search/filters.
                     </td>
                   </tr>
