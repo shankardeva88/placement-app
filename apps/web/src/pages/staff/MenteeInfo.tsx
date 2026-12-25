@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, ChevronDown, ChevronRight, Users } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronRight, Search, Users } from "lucide-react";
 import type { PlacementStatus, Student } from "@placement-app/types";
 import { useAuth } from "../../auth/AuthContext";
 import { useStudentsDirectory } from "../../lib/studentsDirectoryLib";
@@ -113,6 +113,7 @@ export default function MenteeInfo() {
     return rawStudents.map((s) => ({ ...s, placementStatus: effectivePlacementStatus(s, selectedDriveCountByStudent.get(s.uid) ?? 0) }));
   }, [rawStudents, selectedDriveCountByStudent]);
   const [batchFilter, setBatchFilter] = useState<number | "">("");
+  const [search, setSearch] = useState("");
 
   const studentsByUid = useMemo(() => Object.fromEntries((students ?? []).map((s) => [s.uid, s])), [students]);
 
@@ -132,10 +133,12 @@ export default function MenteeInfo() {
     [allMenteeStudents]
   );
 
-  const menteeStudents = useMemo(
-    () => (batchFilter ? allMenteeStudents.filter((s) => s.batchYear === batchFilter) : allMenteeStudents),
-    [allMenteeStudents, batchFilter]
-  );
+  const menteeStudents = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return allMenteeStudents
+      .filter((s) => !batchFilter || s.batchYear === batchFilter)
+      .filter((s) => !term || s.rollNo.toLowerCase().includes(term) || s.name.toLowerCase().includes(term));
+  }, [allMenteeStudents, batchFilter, search]);
 
   const loading = mentees === null || students === null;
 
@@ -159,21 +162,37 @@ export default function MenteeInfo() {
         <EmptyState icon={Users} title="No mentees assigned to you yet" />
       )}
 
-      {!loading && allMenteeStudents.length > 0 && batchYears.length > 1 && (
-        <div className="mb-4">
-          <select
-            value={batchFilter}
-            onChange={(e) => setBatchFilter(e.target.value ? Number(e.target.value) : "")}
-            className={`${inputClass} sm:w-48`}
-          >
-            <option value="">All batches</option>
-            {batchYears.map((y) => (
-              <option key={y} value={y}>
-                Batch {y}
-              </option>
-            ))}
-          </select>
+      {!loading && allMenteeStudents.length > 0 && (
+        <div className="mb-4 flex flex-wrap gap-3">
+          <div className="relative sm:w-64">
+            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+            <input
+              type="text"
+              placeholder="Roll no or name"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className={`${inputClass} pl-9`}
+            />
+          </div>
+          {batchYears.length > 1 && (
+            <select
+              value={batchFilter}
+              onChange={(e) => setBatchFilter(e.target.value ? Number(e.target.value) : "")}
+              className={`${inputClass} sm:w-48`}
+            >
+              <option value="">All batches</option>
+              {batchYears.map((y) => (
+                <option key={y} value={y}>
+                  Batch {y}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
+      )}
+
+      {!loading && allMenteeStudents.length > 0 && menteeStudents.length === 0 && (
+        <EmptyState icon={Search} title="No mentees match your search/filters" />
       )}
 
       <div className="space-y-3">
