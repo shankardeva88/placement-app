@@ -926,15 +926,6 @@ function FacultyMentorDashboard() {
 
   const loading = mentees === null || students === null;
 
-  const stats = useMemo(() => {
-    if (loading) return null;
-    const total = menteeStudents.length;
-    const verified = menteeStudents.filter((s) => s.verifiedByFaculty).length;
-    const placed = menteeStudents.filter((s) => s.placementStatus === "placed" || s.placementStatus === "multiple_offers").length;
-    const topCgpa = total > 0 ? Math.max(...menteeStudents.map((s) => s.cgpa)) : 0;
-    return { total, verified, placed, topCgpa };
-  }, [menteeStudents, loading]);
-
   // A mentor's mentees aren't necessarily all one batch (e.g. 2027 finals
   // and 2028 3rd-years both assigned to the same mentor) — see the same
   // reasoning on the Mentee Info batch filter.
@@ -949,6 +940,19 @@ function FacultyMentorDashboard() {
     () => (batchFilter ? menteeStudents.filter((s) => s.batchYear === batchFilter) : menteeStudents),
     [menteeStudents, batchFilter]
   );
+
+  // Scoped to the batch filter, like everything else on this page — the
+  // stat tiles above the roster used to always read the FULL unfiltered
+  // menteeStudents list, so picking a batch changed the roster below but
+  // left "My mentees"/"Verified"/"Placed"/"Top CGPA" exactly the same.
+  const stats = useMemo(() => {
+    if (loading) return null;
+    const total = visibleMentees.length;
+    const verified = visibleMentees.filter((s) => s.verifiedByFaculty).length;
+    const placed = visibleMentees.filter((s) => s.placementStatus === "placed" || s.placementStatus === "multiple_offers").length;
+    const topCgpa = total > 0 ? Math.max(...visibleMentees.map((s) => s.cgpa)) : 0;
+    return { total, verified, placed, topCgpa };
+  }, [visibleMentees, loading]);
   // Collapsed by default — listing every mentee (even with each row itself
   // collapsed) still pushed Quick Links well down the page. A mentor lands
   // on stat tiles + quick links first, and opens the roster when they
@@ -1004,7 +1008,7 @@ function FacultyMentorDashboard() {
         >
           {menteesExpanded ? <ChevronUp className="h-4 w-4 text-slate-400" /> : <ChevronDown className="h-4 w-4 text-slate-400" />}
           <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">
-            My mentees ({menteeStudents.length})
+            My mentees ({batchFilter ? `${visibleMentees.length} of ${menteeStudents.length}` : menteeStudents.length})
           </h2>
           {!menteesExpanded && !loading && unverifiedMentees.length > 0 && (
             <Badge variant="warning">{unverifiedMentees.length} not verified</Badge>
