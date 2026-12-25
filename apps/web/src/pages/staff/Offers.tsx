@@ -767,6 +767,8 @@ function CompanyOffersGroup({
   offers,
   students,
   joiningReports,
+  expanded,
+  onToggle,
   onVerifyJoining,
   onUpdateOffer,
   onDeleteOffer,
@@ -776,18 +778,19 @@ function CompanyOffersGroup({
   offers: Offer[];
   students: Record<string, Student | null>;
   joiningReports: Record<string, JoiningReport>;
+  expanded: boolean;
+  onToggle: () => void;
   onVerifyJoining: (offerId: string) => void;
   onUpdateOffer: (offerId: string, input: UpdateOfferInput) => Promise<void>;
   onDeleteOffer: (offer: Offer) => void;
 }) {
-  const [expanded, setExpanded] = useState(false);
   const [editingOfferId, setEditingOfferId] = useState<string | null>(null);
   const [bulkEditing, setBulkEditing] = useState(false);
   const acceptedCount = offers.filter((o) => o.status === "accepted").length;
 
   return (
     <Card>
-      <button type="button" onClick={() => setExpanded((v) => !v)} className="flex w-full items-start justify-between gap-4 text-left">
+      <button type="button" onClick={onToggle} className="flex w-full items-start justify-between gap-4 text-left">
         <div>
           <h3 className="text-base font-semibold text-slate-900">{companyName}</h3>
           <p className="text-sm text-slate-500">{roleSummary}</p>
@@ -928,6 +931,10 @@ export default function StaffOffers() {
   const [batchFilter, setBatchFilter] = useState<number | "">("");
   const [deptFilter, setDeptFilter] = useState<Department | "">("");
   const [viewMode, setViewMode] = useState<"company" | "student">("company");
+  // Only one company group open at a time — each group used to track its
+  // own expanded state, so opening a new one left every previously-opened
+  // group still expanded on screen instead of collapsing it.
+  const [expandedDriveId, setExpandedDriveId] = useState<string | null>(null);
   const [editingOfferId, setEditingOfferId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -1187,6 +1194,8 @@ export default function StaffOffers() {
               offers={g.offers}
               students={students}
               joiningReports={joiningReports}
+              expanded={expandedDriveId === g.driveId}
+              onToggle={() => setExpandedDriveId((id) => (id === g.driveId ? null : g.driveId))}
               onVerifyJoining={handleVerifyJoining}
               onUpdateOffer={handleUpdateOffer}
               onDeleteOffer={handleDeleteOffer}
