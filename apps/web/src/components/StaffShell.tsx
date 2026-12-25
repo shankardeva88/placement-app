@@ -239,7 +239,7 @@ export function StaffShell({ children }: { children: ReactNode }) {
         </header>
 
         <main className="flex-1 px-4 py-6 lg:px-8 lg:py-8">
-          <div className="mx-auto max-w-6xl">
+          <div className="mx-auto max-w-[1600px]">
             {/* Every page is its own lazy-loaded chunk (see App.tsx) — this
                 Suspense boundary sits around just the content area, not the
                 whole shell, so the sidebar/header stay put and only this
