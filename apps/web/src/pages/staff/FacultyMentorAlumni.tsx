@@ -1,11 +1,13 @@
 import { useMemo, useState } from "react";
 import { Phone, Search, Users2 } from "lucide-react";
-import type { AlumniRecord, Department, Student } from "@placement-app/types";
+import type { AlumniRecord, Department, Offer, Student } from "@placement-app/types";
 import { useAuth } from "../../auth/AuthContext";
 import { useStudentsDirectory } from "../../lib/studentsDirectoryLib";
 import { useMyMentees } from "../../lib/menteeFollowUpLib";
 import { useAllAlumni, createAlumniRecord, updateAlumniRecord } from "../../lib/alumniLib";
 import type { AlumniInput } from "../../lib/alumniLib";
+import { useAllOffers } from "../../lib/offersManagementLib";
+import { useDrivesById } from "../../lib/graduateBatchLib";
 import { AlumniForm, STATUS_BADGE, STATUS_LABEL } from "./Alumni";
 import { useToast } from "../../components/ui/Toast";
 import { Card } from "../../components/ui/Card";
@@ -69,6 +71,8 @@ export default function FacultyMentorAlumni() {
   const mentees = useMyMentees(appUser, firebaseUser?.uid);
   const students = useStudentsDirectory(appUser);
   const alumni = useAllAlumni();
+  const offers = useAllOffers(appUser);
+  const drivesById = useDrivesById();
   const { showToast } = useToast();
 
   const [search, setSearch] = useState("");
@@ -176,6 +180,32 @@ export default function FacultyMentorAlumni() {
       .filter((r) => !term || r.rollNo.toLowerCase().includes(term) || r.name.toLowerCase().includes(term));
   }, [rows, search, batchFilter, missingOnly]);
 
+  const offersByStudentUid = useMemo(() => {
+    const map = new Map<string, Offer[]>();
+    for (const o of offers ?? []) {
+      if (!map.has(o.studentId)) map.set(o.studentId, []);
+      map.get(o.studentId)!.push(o);
+    }
+    return map;
+  }, [offers]);
+
+  // An offer the student already has on file (from before they graduated)
+  // is almost always the "second offer" a mentor is trying to add here —
+  // no reason to make them retype company/designation/CTC/offer letter by
+  // hand when it's already in the system. Excludes companies that already
+  // have an Alumni record for this roll number, so a offer that's already
+  // been turned into one doesn't get suggested again.
+  const candidateOffersFor = useMemo(() => {
+    if (!addingOfferFor?.student) return [];
+    const existingCompanies = new Set(
+      (alumniRecordsByRollNo.get(addingOfferFor.rollNo) ?? []).map((a) => (a.companyName ?? "").trim().toLowerCase()).filter(Boolean)
+    );
+    return (offersByStudentUid.get(addingOfferFor.student.uid) ?? []).filter((o) => {
+      const companyName = drivesById?.[o.driveId]?.companyName ?? "";
+      return !existingCompanies.has(companyName.trim().toLowerCase());
+    });
+  }, [addingOfferFor, alumniRecordsByRollNo, offersByStudentUid, drivesById]);
+
   const loading = mentees === null || students === null || alumni === null;
 
   async function handleSaveEdit(input: AlumniInput) {
@@ -188,6 +218,27 @@ export default function FacultyMentorAlumni() {
   async function handleAddOffer(input: AlumniInput) {
     if (!firebaseUser) return;
     await createAlumniRecord(input, firebaseUser.uid);
+    showToast("Offer added");
+    setAddingOfferFor(null);
+  }
+
+  async function handleUseOffer(offer: Offer) {
+    if (!addingOfferFor || !firebaseUser) return;
+    await createAlumniRecord(
+      {
+        rollNo: addingOfferFor.rollNo,
+        name: addingOfferFor.name,
+        department: addingOfferFor.department ?? "CSE",
+        batchYear: addingOfferFor.batchYear ?? new Date().getFullYear(),
+        placementStatus: "placed",
+        companyName: drivesById?.[offer.driveId]?.companyName,
+        designation: offer.designation,
+        ctc: offer.ctc,
+        offerLetterUrl: offer.offerLetterUrl,
+        assignedMentorId: firebaseUser.uid,
+      },
+      firebaseUser.uid
+    );
     showToast("Offer added");
     setAddingOfferFor(null);
   }
@@ -225,6 +276,24 @@ export default function FacultyMentorAlumni() {
               existing one(s).
             </p>
           )}
+
+          {candidateOffersFor.length > 0 && (
+            <div className="mb-4 space-y-2 rounded-lg bg-slate-50 p-3">
+              <p className="text-sm font-medium text-slate-700">Already on file from before they graduated:</p>
+              {candidateOffersFor.map((o) => (
+                <div key={o.offerId} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white p-2">
+                  <p className="text-sm text-slate-600">
+                    {drivesById?.[o.driveId]?.companyName ?? o.driveId} — {o.designation} · {o.ctc} LPA
+                  </p>
+                  <Button variant="secondary" onClick={() => handleUseOffer(o)} className="!px-2.5 !py-1 text-xs">
+                    Use this offer
+                  </Button>
+                </div>
+              ))}
+              <p className="text-xs text-slate-500">...or fill in a different company by hand below.</p>
+            </div>
+          )}
+
           <AlumniForm
             seed={{
               rollNo: addingOfferFor.rollNo,
