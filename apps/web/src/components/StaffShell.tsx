@@ -74,11 +74,15 @@ const ADMIN_NAV_ITEMS = [...STAFF_NAV_ITEMS, MANAGE_STAFF_ITEM];
 //     FacultyMentorInternships.tsx, same split as Drives above (create/
 //     edit/delete stays on /staff/internships, coordinator/hod-tier).
 //   - Alumni: the one exception to "operations stay coordinator/hod-tier"
-//     above — FacultyMentorAlumni.tsx, scoped to this mentor's own mentees
-//     who've since graduated, IS write-capable (see database.rules.json's
-//     alumni write rule), because alumni have no login of their own to
-//     update their record after landing an offer or finishing joining post-
-//     graduation — their mentor is the one who calls them and fills it in.
+//     above — FacultyMentorAlumni.tsx IS write-capable (see
+//     database.rules.json's alumni write rule), because alumni have no
+//     login of their own to update their record after landing an offer or
+//     finishing joining post-graduation — their mentor is the one who
+//     calls them and fills it in. Covers both this mentor's own mentees who
+//     graduated through the app, and any alumnus a coordinator has
+//     explicitly handed them (AlumniRecord.assignedMentorId) — the latter
+//     needed for a batch that was bulk-imported straight into Alumni and
+//     never existed as a live Student record to link a mentor through.
 //   - Training: read-only — FacultyMentorTraining.tsx, NOT the same page as
 //     coordinator/hod (/staff/training, which has batch/session creation and
 //     attendance-marking/QR-check-in actions). A mentor isn't the one

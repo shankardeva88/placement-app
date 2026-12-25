@@ -16,6 +16,8 @@ import type { AlumniInput, ParsedAlumniRow } from "../../lib/alumniLib";
 import { useStudentsDirectory } from "../../lib/studentsDirectoryLib";
 import { useAllOffers } from "../../lib/offersManagementLib";
 import { useDrivesById, buildGraduateBatchCandidates, graduateBatch, PLACEMENT_STATUS_MAP } from "../../lib/graduateBatchLib";
+import { useMentorDirectory } from "../../lib/drivePrepLib";
+import type { AppUser } from "@placement-app/types";
 import { downloadCsv } from "../../lib/csv";
 import { useToast } from "../../components/ui/Toast";
 import { Card } from "../../components/ui/Card";
@@ -63,10 +65,15 @@ const emptyForm: AlumniInput = {
 // sync.
 export function AlumniForm({
   initial,
+  mentors,
   onSubmit,
   onCancel,
 }: {
   initial?: AlumniRecord;
+  // Only mentors in the record's own department make sense to assign — see
+  // the filter below. Optional: omitted entirely on pages that don't have a
+  // mentor directory loaded.
+  mentors?: AppUser[] | null;
   onSubmit: (input: AlumniInput) => Promise<void>;
   onCancel: () => void;
 }) {
@@ -88,10 +95,16 @@ export function AlumniForm({
           contactPhone: initial.contactPhone,
           contactEmail: initial.contactEmail,
           notes: initial.notes,
+          assignedMentorId: initial.assignedMentorId,
         }
       : emptyForm
   );
   const [submitting, setSubmitting] = useState(false);
+
+  const mentorOptions = useMemo(
+    () => (mentors ?? []).filter((m) => "department" in m && m.department === form.department),
+    [mentors, form.department]
+  );
 
   function set<K extends keyof AlumniInput>(key: K, value: AlumniInput[K]) {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -233,6 +246,28 @@ export function AlumniForm({
         <label className={labelClass}>Notes (optional)</label>
         <input type="text" value={form.notes ?? ""} onChange={(e) => set("notes", e.target.value)} className={inputClass} />
       </div>
+
+      {mentors !== undefined && (
+        <div>
+          <label className={labelClass}>Assigned mentor (optional)</label>
+          <select
+            value={form.assignedMentorId ?? ""}
+            onChange={(e) => set("assignedMentorId", e.target.value || undefined)}
+            className={inputClass}
+          >
+            <option value="">Not assigned</option>
+            {mentorOptions.map((m) => (
+              <option key={m.uid} value={m.uid}>
+                {m.name}
+              </option>
+            ))}
+          </select>
+          <p className="mt-1 text-xs text-slate-500">
+            Lets that mentor see and update this record from their own login — mainly for alumni with no live Student
+            record to link a mentor through (e.g. a batch bulk-imported straight into Alumni).
+          </p>
+        </div>
+      )}
 
       <div className="flex gap-2">
         <Button type="submit" loading={submitting}>
@@ -496,11 +531,13 @@ function GraduateBatchSection({ onDone }: { onDone: () => void }) {
 function AlumniGroup({
   title,
   records,
+  mentorNameById,
   onEdit,
   onDelete,
 }: {
   title: string;
   records: AlumniRecord[];
+  mentorNameById: Record<string, string>;
   onEdit: (alumniId: string) => void;
   onDelete: (alumniId: string) => void;
 }) {
@@ -549,6 +586,9 @@ function AlumniGroup({
                   {(a.contactPhone || a.contactEmail) && (
                     <p className="mt-0.5 text-xs text-slate-400">{[a.contactPhone, a.contactEmail].filter(Boolean).join(" · ")}</p>
                   )}
+                  {a.assignedMentorId && (
+                    <p className="mt-0.5 text-xs text-slate-400">Mentor: {mentorNameById[a.assignedMentorId] ?? "—"}</p>
+                  )}
                 </div>
                 <Badge variant={STATUS_BADGE[a.placementStatus]}>{STATUS_LABEL[a.placementStatus]}</Badge>
               </div>
@@ -596,6 +636,8 @@ export default function Alumni() {
   const { firebaseUser, appUser } = useAuth();
   const { showToast } = useToast();
   const alumni = useAllAlumni();
+  const mentors = useMentorDirectory(appUser);
+  const mentorNameById = useMemo(() => Object.fromEntries((mentors ?? []).map((m) => [m.uid, m.name])), [mentors]);
   const [mode, setMode] = useState<"none" | "add" | "import" | "graduate">("none");
   const [editingId, setEditingId] = useState<string | null>(null);
   const canGraduate = !!appUser && GRADUATE_ROLES.includes(appUser.role);
@@ -855,7 +897,7 @@ export default function Alumni() {
       {mode === "add" && (
         <Card className="mb-6">
           <h3 className="mb-4 text-base font-semibold text-slate-900">Add alumnus</h3>
-          <AlumniForm onSubmit={handleAdd} onCancel={() => setMode("none")} />
+          <AlumniForm mentors={mentors} onSubmit={handleAdd} onCancel={() => setMode("none")} />
         </Card>
       )}
 
@@ -872,7 +914,7 @@ export default function Alumni() {
       {editingRecord && (
         <Card className="mb-6">
           <h3 className="mb-4 text-base font-semibold text-slate-900">Edit alumnus</h3>
-          <AlumniForm initial={editingRecord} onSubmit={handleEdit} onCancel={() => setEditingId(null)} />
+          <AlumniForm initial={editingRecord} mentors={mentors} onSubmit={handleEdit} onCancel={() => setEditingId(null)} />
         </Card>
       )}
 
@@ -986,7 +1028,14 @@ export default function Alumni() {
       {viewMode === "grouped" ? (
         <div className="space-y-4">
           {grouped?.map((g) => (
-            <AlumniGroup key={g.key} title={g.key} records={g.records} onEdit={setEditingId} onDelete={handleDelete} />
+            <AlumniGroup
+              key={g.key}
+              title={g.key}
+              records={g.records}
+              mentorNameById={mentorNameById}
+              onEdit={setEditingId}
+              onDelete={handleDelete}
+            />
           ))}
         </div>
       ) : (

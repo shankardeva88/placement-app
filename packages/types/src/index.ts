@@ -839,6 +839,12 @@ export interface AlumniRecord {
   contactPhone?: string;
   contactEmail?: string;
   notes?: string;
+  // A batch bulk-imported straight into this node (never existed as a live
+  // Student record) has no mentorMapping to find "their mentor" through —
+  // this is how a coordinator hands one to a specific faculty_mentor to
+  // call and chase missing offer-letter/joining-report details (see
+  // FacultyMentorAlumni.tsx). Optional: only set once assigned.
+  assignedMentorId?: string;
   addedBy: string; // staff uid
   createdAt: Timestamp;
   updatedAt: Timestamp;

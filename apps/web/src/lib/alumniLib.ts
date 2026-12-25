@@ -31,6 +31,7 @@ export interface AlumniInput {
   contactPhone?: string;
   contactEmail?: string;
   notes?: string;
+  assignedMentorId?: string;
 }
 
 /** set() rejects `undefined` outright, so empty/undefined optional fields

@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Phone, Search, Users2 } from "lucide-react";
-import type { AlumniRecord, Student } from "@placement-app/types";
+import type { AlumniRecord, Department, Student } from "@placement-app/types";
 import { useAuth } from "../../auth/AuthContext";
 import { useStudentsDirectory } from "../../lib/studentsDirectoryLib";
 import { useMyMentees } from "../../lib/menteeFollowUpLib";
@@ -19,6 +19,16 @@ const inputClass =
   "w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500";
 const labelClass = "mb-1 block text-sm font-medium text-slate-700";
 
+interface AlumniRow {
+  key: string;
+  student: Student | null;
+  record: AlumniRecord | null;
+  rollNo: string;
+  name: string;
+  department: Department | undefined;
+  batchYear: number | undefined;
+}
+
 /** A "placed" alumnus with no offer letter or joining report on file yet is
  * exactly the gap this page exists to close — the alumnus has no login to
  * fill that in themselves, so until their mentor calls them and records it,
@@ -28,18 +38,28 @@ function isMissingInfo(record: AlumniRecord | null): boolean {
   return record.placementStatus === "placed" && (!record.offerLetterUrl || !record.joiningReportUrl);
 }
 
-/** Mentor-scoped view of their own mentees who've since graduated
- * (Student.isAlumni) — unlike the other read-only mentor pages (Drives/
- * Internships/Training/Offers), this one IS write-capable (see
- * database.rules.json's alumni write rule): alumni can't log back in to
- * update their own record, so when one lands an offer or finishes joining
- * after graduating, nobody updates it unless their mentor calls them and
- * fills it in by hand. Create/Delete/Bulk-import/Graduate-a-batch stay
- * coordinator-tier, same split as Alumni.tsx's own GRADUATE_ROLES — only
- * "update an existing record" is exposed here. Matched to AlumniRecord by
- * rollNo (AlumniRecord has no studentId — see its doc comment in
- * packages/types), same join Alumni.tsx itself uses for its duplicate-rollNo
- * handling. */
+/** Mentor-scoped view of alumni this mentor is responsible for following up
+ * with — unlike the other read-only mentor pages (Drives/Internships/
+ * Training/Offers), this one IS write-capable (see database.rules.json's
+ * alumni write rule): alumni can't log back in to update their own record,
+ * so when one lands an offer or finishes joining after graduating, nobody
+ * updates it unless their mentor calls them and fills it in by hand.
+ * Create/Delete/Bulk-import/Graduate-a-batch stay coordinator-tier, same
+ * split as Alumni.tsx's own GRADUATE_ROLES — only "update an existing
+ * record" is exposed here.
+ *
+ * Two different sources feed this list, because not every alumnus has the
+ * same history:
+ *  - Former mentees who graduated through the app (Student.isAlumni, see
+ *    graduateBatchLib.ts) — mentorMapping survives graduation, so these are
+ *    just this mentor's own mentees, matched to their AlumniRecord by
+ *    rollNo (AlumniRecord has no studentId — see its doc comment in
+ *    packages/types).
+ *  - Alumni bulk-imported straight into the `alumni` node (a batch that
+ *    never existed as a live Student record at all, so there's no
+ *    mentorMapping to find a mentor through) — these rely entirely on
+ *    AlumniRecord.assignedMentorId, set by a coordinator on the Alumni page.
+ * Deduped by alumniId so a record matching both ways doesn't show twice. */
 export default function FacultyMentorAlumni() {
   const { appUser, firebaseUser } = useAuth();
   const mentees = useMyMentees(appUser, firebaseUser?.uid);
@@ -71,27 +91,52 @@ export default function FacultyMentorAlumni() {
     return map;
   }, [alumni]);
 
-  const rows = useMemo(
-    () =>
-      alumniMenteeStudents
-        .map((student) => ({ student, record: alumniByRollNo.get(student.rollNo) ?? null }))
-        .sort((a, b) => a.student.rollNo.localeCompare(b.student.rollNo)),
-    [alumniMenteeStudents, alumniByRollNo]
-  );
+  const rows = useMemo(() => {
+    const byKey = new Map<string, AlumniRow>();
 
-  const batchYears = useMemo(
-    () => Array.from(new Set(alumniMenteeStudents.map((s) => s.batchYear))).sort((a, b) => b - a),
-    [alumniMenteeStudents]
-  );
+    for (const student of alumniMenteeStudents) {
+      const record = alumniByRollNo.get(student.rollNo) ?? null;
+      const key = record ? record.alumniId : `student:${student.uid}`;
+      byKey.set(key, {
+        key,
+        student,
+        record,
+        rollNo: student.rollNo,
+        name: student.name,
+        department: student.department,
+        batchYear: student.batchYear,
+      });
+    }
+
+    if (firebaseUser) {
+      for (const record of alumni ?? []) {
+        if (record.assignedMentorId !== firebaseUser.uid) continue;
+        if (byKey.has(record.alumniId)) continue; // already covered via the mentee match above
+        byKey.set(record.alumniId, {
+          key: record.alumniId,
+          student: null,
+          record,
+          rollNo: record.rollNo,
+          name: record.name,
+          department: record.department,
+          batchYear: record.batchYear,
+        });
+      }
+    }
+
+    return Array.from(byKey.values()).sort((a, b) => a.rollNo.localeCompare(b.rollNo));
+  }, [alumniMenteeStudents, alumniByRollNo, alumni, firebaseUser]);
+
+  const batchYears = useMemo(() => Array.from(new Set(rows.map((r) => r.batchYear).filter((y): y is number => y != null))).sort((a, b) => b - a), [rows]);
 
   const missingCount = useMemo(() => rows.filter((r) => isMissingInfo(r.record)).length, [rows]);
 
   const filtered = useMemo(() => {
     const term = search.trim().toLowerCase();
     return rows
-      .filter((r) => !batchFilter || r.student.batchYear === batchFilter)
+      .filter((r) => !batchFilter || r.batchYear === batchFilter)
       .filter((r) => !missingOnly || isMissingInfo(r.record))
-      .filter((r) => !term || r.student.rollNo.toLowerCase().includes(term) || r.student.name.toLowerCase().includes(term));
+      .filter((r) => !term || r.rollNo.toLowerCase().includes(term) || r.name.toLowerCase().includes(term));
   }, [rows, search, batchFilter, missingOnly]);
 
   const loading = mentees === null || students === null || alumni === null;
@@ -112,7 +157,7 @@ export default function FacultyMentorAlumni() {
         subtitle={
           loading
             ? undefined
-            : `${filtered.length} of ${rows.length} graduated mentee(s)${missingCount > 0 ? ` — ${missingCount} missing offer letter / joining report` : ""}`
+            : `${filtered.length} of ${rows.length} alumni${missingCount > 0 ? ` — ${missingCount} missing offer letter / joining report` : ""}`
         }
         icon={Users2}
         gradient="from-slate-500 to-slate-700"
@@ -169,58 +214,64 @@ export default function FacultyMentorAlumni() {
 
       {loading && <Skeleton className="h-40" />}
 
-      {!loading && rows.length === 0 && <EmptyState icon={Users2} title="None of your mentees have graduated yet" />}
+      {!loading && rows.length === 0 && <EmptyState icon={Users2} title="No alumni assigned to you yet" />}
 
-      {!loading && rows.length > 0 && filtered.length === 0 && <EmptyState icon={Search} title="No mentees match these filters" />}
+      {!loading && rows.length > 0 && filtered.length === 0 && <EmptyState icon={Search} title="No alumni match these filters" />}
 
       {!loading && filtered.length > 0 && (
         <div className="space-y-3">
-          {filtered.map(({ student, record }) => (
-            <Card key={student.uid}>
+          {filtered.map((row) => (
+            <Card key={row.key}>
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <p className="font-medium text-slate-900">
-                    {student.rollNo} — {student.name}
+                    {row.rollNo} — {row.name}
                   </p>
                   <p className="text-sm text-slate-500">
-                    {student.department} · Batch {student.batchYear}
+                    {row.department} · Batch {row.batchYear}
                   </p>
-                  {record && (record.companyName || record.designation || record.ctc != null) && (
+                  {row.record && (row.record.companyName || row.record.designation || row.record.ctc != null) && (
                     <p className="text-sm text-slate-500">
-                      {record.companyName}
-                      {record.designation ? ` · ${record.designation}` : ""}
-                      {record.ctc != null ? ` · ${record.ctc} LPA` : ""}
+                      {row.record.companyName}
+                      {row.record.designation ? ` · ${row.record.designation}` : ""}
+                      {row.record.ctc != null ? ` · ${row.record.ctc} LPA` : ""}
                     </p>
                   )}
-                  {(student.studentPhone || student.personalEmail || student.email) && (
-                    <p className="mt-0.5 flex items-center gap-1 text-xs text-slate-400">
-                      <Phone className="h-3 w-3" />
-                      {[student.studentPhone, student.personalEmail || student.email].filter(Boolean).join(" · ")}
-                    </p>
-                  )}
+                  {(() => {
+                    const phone = row.record?.contactPhone || row.student?.studentPhone;
+                    const email = row.record?.contactEmail || row.student?.personalEmail || row.student?.email;
+                    return (
+                      (phone || email) && (
+                        <p className="mt-0.5 flex items-center gap-1 text-xs text-slate-400">
+                          <Phone className="h-3 w-3" />
+                          {[phone, email].filter(Boolean).join(" · ")}
+                        </p>
+                      )
+                    );
+                  })()}
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-1.5">
-                  {record ? (
-                    <Badge variant={STATUS_BADGE[record.placementStatus]}>{STATUS_LABEL[record.placementStatus]}</Badge>
+                  {row.record ? (
+                    <Badge variant={STATUS_BADGE[row.record.placementStatus]}>{STATUS_LABEL[row.record.placementStatus]}</Badge>
                   ) : (
                     <Badge variant="neutral">No alumni record</Badge>
                   )}
-                  {isMissingInfo(record) && <Badge variant="warning">Missing details</Badge>}
+                  {isMissingInfo(row.record) && <Badge variant="warning">Missing details</Badge>}
                 </div>
               </div>
               <div className="mt-2 flex flex-wrap items-center gap-3">
-                {record?.offerLetterUrl && (
-                  <a href={record.offerLetterUrl} target="_blank" rel="noreferrer" className="text-xs font-medium text-brand-600 hover:underline">
+                {row.record?.offerLetterUrl && (
+                  <a href={row.record.offerLetterUrl} target="_blank" rel="noreferrer" className="text-xs font-medium text-brand-600 hover:underline">
                     View offer letter
                   </a>
                 )}
-                {record?.joiningReportUrl && (
-                  <a href={record.joiningReportUrl} target="_blank" rel="noreferrer" className="text-xs font-medium text-brand-600 hover:underline">
+                {row.record?.joiningReportUrl && (
+                  <a href={row.record.joiningReportUrl} target="_blank" rel="noreferrer" className="text-xs font-medium text-brand-600 hover:underline">
                     View joining report
                   </a>
                 )}
-                {record ? (
-                  <button onClick={() => setEditingId(record.alumniId)} className="text-xs font-medium text-brand-700 hover:underline">
+                {row.record ? (
+                  <button onClick={() => setEditingId(row.record!.alumniId)} className="text-xs font-medium text-brand-700 hover:underline">
                     Update details
                   </button>
                 ) : (
