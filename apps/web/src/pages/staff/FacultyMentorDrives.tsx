@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { Briefcase, ChevronDown, ChevronUp } from "lucide-react";
+import { Briefcase, ChevronDown, ChevronUp, Search } from "lucide-react";
 import { ref, onValue } from "firebase/database";
 import { db } from "../../firebase/config";
 import { DB_NODES } from "@placement-app/types";
-import type { Application, ApplicationStatus, Drive, DriveStatus, Student } from "@placement-app/types";
+import type { Application, ApplicationStatus, Drive, DriveStatus, DriveType, Student } from "@placement-app/types";
 import { useAuth } from "../../auth/AuthContext";
 import { useMyMentees } from "../../lib/menteeFollowUpLib";
 import { useStudentsDirectory } from "../../lib/studentsDirectoryLib";
@@ -40,6 +40,8 @@ const STATUS_FILTERS: { value: DriveStatus | ""; label: string }[] = [
   { value: "completed", label: "Completed" },
   { value: "cancelled", label: "Cancelled" },
 ];
+
+const DRIVE_TYPE_OPTIONS: DriveType[] = ["full_time", "internship", "internship_plus_full_time"];
 
 const inputClass =
   "rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500";
@@ -182,7 +184,10 @@ function DriveDetailCard({
 export default function FacultyMentorDrives() {
   const { appUser, firebaseUser } = useAuth();
   const [drives, setDrives] = useState<Drive[] | null>(null);
+  const [search, setSearch] = useState("");
+  const [typeFilter, setTypeFilter] = useState<DriveType | "">("");
   const [statusFilter, setStatusFilter] = useState<DriveStatus | "">("");
+  const [batchFilter, setBatchFilter] = useState<number | "">("");
 
   const mentees = useMyMentees(appUser, firebaseUser?.uid);
   const students = useStudentsDirectory(appUser);
@@ -213,10 +218,32 @@ export default function FacultyMentorDrives() {
     });
   }, []);
 
+  // Batch years actually used in eligibility.batchYears — same "built from
+  // real data, not a hardcoded list" convention as the coordinator-side
+  // Drives page.
+  const batchYearOptions = useMemo(() => {
+    if (!drives) return [];
+    const years = new Set<number>();
+    for (const d of drives) for (const y of d.eligibility?.batchYears ?? []) years.add(y);
+    return Array.from(years).sort((a, b) => a - b);
+  }, [drives]);
+
   const filtered = useMemo(() => {
     if (!drives) return null;
-    return statusFilter ? drives.filter((d) => d.status === statusFilter) : drives;
-  }, [drives, statusFilter]);
+    const term = search.trim().toLowerCase();
+    return drives.filter((d) => {
+      if (typeFilter && d.type !== typeFilter) return false;
+      if (statusFilter && d.status !== statusFilter) return false;
+      // Empty batchYears means "no batch restriction" — same convention as
+      // the coordinator-side Drives page's batch filter.
+      if (batchFilter) {
+        const batchYears = d.eligibility?.batchYears ?? [];
+        if (batchYears.length > 0 && !batchYears.includes(batchFilter)) return false;
+      }
+      if (!term) return true;
+      return d.companyName.toLowerCase().includes(term) || driveRoleSummary(d).toLowerCase().includes(term);
+    });
+  }, [drives, search, typeFilter, statusFilter, batchFilter]);
 
   return (
     <div>
@@ -227,14 +254,50 @@ export default function FacultyMentorDrives() {
         gradient="from-blue-500 to-indigo-600"
       />
 
-      <div className="mb-4 flex flex-wrap gap-2">
-        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as DriveStatus | "")} className={inputClass}>
+      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+        <div className="relative flex-1 sm:min-w-[200px]">
+          <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+          <input
+            type="text"
+            placeholder="Search by company or role"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="w-full rounded-lg border border-slate-300 py-2 pl-9 pr-3 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
+          />
+        </div>
+        <select
+          value={typeFilter}
+          onChange={(e) => setTypeFilter(e.target.value as DriveType | "")}
+          className={`${inputClass} sm:w-48`}
+        >
+          <option value="">All types</option>
+          {DRIVE_TYPE_OPTIONS.map((t) => (
+            <option key={t} value={t}>
+              {DRIVE_TYPE_LABEL[t]}
+            </option>
+          ))}
+        </select>
+        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as DriveStatus | "")} className={`${inputClass} sm:w-48`}>
           {STATUS_FILTERS.map((f) => (
             <option key={f.value} value={f.value}>
               {f.label}
             </option>
           ))}
         </select>
+        {batchYearOptions.length > 0 && (
+          <select
+            value={batchFilter}
+            onChange={(e) => setBatchFilter(e.target.value ? Number(e.target.value) : "")}
+            className={`${inputClass} sm:w-40`}
+          >
+            <option value="">All batches</option>
+            {batchYearOptions.map((y) => (
+              <option key={y} value={y}>
+                Batch {y}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
 
       {filtered === null && (
