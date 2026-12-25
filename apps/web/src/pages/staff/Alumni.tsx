@@ -684,6 +684,7 @@ function AlumniGroup({
   title,
   records,
   mentorNameById,
+  mentorIdByRollNo,
   expanded,
   onToggle,
   onEdit,
@@ -693,6 +694,7 @@ function AlumniGroup({
   title: string;
   records: AlumniRecord[];
   mentorNameById: Record<string, string>;
+  mentorIdByRollNo: Map<string, string>;
   expanded: boolean;
   onToggle: () => void;
   onEdit: (alumniId: string) => void;
@@ -743,8 +745,8 @@ function AlumniGroup({
                   {(a.contactPhone || a.contactEmail) && (
                     <p className="mt-0.5 text-xs text-slate-400">{[a.contactPhone, a.contactEmail].filter(Boolean).join(" · ")}</p>
                   )}
-                  {a.assignedMentorId && (
-                    <p className="mt-0.5 text-xs text-slate-400">Mentor: {mentorNameById[a.assignedMentorId] ?? "—"}</p>
+                  {mentorIdByRollNo.get(a.rollNo) && (
+                    <p className="mt-0.5 text-xs text-slate-400">Mentor: {mentorNameById[mentorIdByRollNo.get(a.rollNo)!] ?? "—"}</p>
                   )}
                 </div>
                 <Badge variant={STATUS_BADGE[a.placementStatus]}>{STATUS_LABEL[a.placementStatus]}</Badge>
@@ -945,6 +947,20 @@ export default function Alumni() {
     }
     return map;
   }, [alumni]);
+
+  // A mentor is usually assigned on just one of a multi-offer person's
+  // records (whichever one the coordinator picked up first), but it should
+  // read as "this person has a mentor" everywhere, not just on that one
+  // record/company — otherwise the same mentee shows a mentor under one
+  // company and "—" under another in the Company-wise view below.
+  const mentorIdByRollNo = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const [rollNo, records] of alumniRecordsByRollNo) {
+      const found = records.find((r) => r.assignedMentorId)?.assignedMentorId;
+      if (found) map.set(rollNo, found);
+    }
+    return map;
+  }, [alumniRecordsByRollNo]);
 
   const studentsByRollNo = useMemo(() => {
     const map = new Map<string, Student>();
@@ -1387,6 +1403,7 @@ export default function Alumni() {
               title={g.key}
               records={g.records}
               mentorNameById={mentorNameById}
+              mentorIdByRollNo={mentorIdByRollNo}
               expanded={expandedGroupKey === g.key}
               onToggle={() => setExpandedGroupKey((k) => (k === g.key ? null : g.key))}
               onEdit={setEditingId}
