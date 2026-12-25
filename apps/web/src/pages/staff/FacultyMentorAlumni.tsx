@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Phone, Search, Users2 } from "lucide-react";
+import { ChevronDown, ChevronUp, Phone, Search, Users2 } from "lucide-react";
 import type { AlumniPlacementStatus, AlumniRecord, Department, Offer, Student } from "@placement-app/types";
 import { useAuth } from "../../auth/AuthContext";
 import { useStudentsDirectory } from "../../lib/studentsDirectoryLib";
@@ -110,6 +110,11 @@ export default function FacultyMentorAlumni() {
   // is the mentor-side equivalent, scoped to one specific row they're
   // already looking at rather than a blank "add anyone" form.
   const [addingOfferFor, setAddingOfferFor] = useState<AlumniRow | null>(null);
+  // Every person's offers used to render expanded all the time — fine for
+  // one or two people, cluttered once there were a dozen, each with its own
+  // offer details always on screen. Click-to-expand, one person at a time,
+  // same pattern as the company groups on the Offers/Alumni pages.
+  const [expandedRollNo, setExpandedRollNo] = useState<string | null>(null);
 
   const studentsByUid = useMemo(() => Object.fromEntries((students ?? []).map((s) => [s.uid, s])), [students]);
 
@@ -455,9 +460,14 @@ export default function FacultyMentorAlumni() {
             const phone = group.offers.find((o) => o.record?.contactPhone)?.record?.contactPhone || group.student?.studentPhone;
             const email =
               group.offers.find((o) => o.record?.contactEmail)?.record?.contactEmail || group.student?.personalEmail || group.student?.email;
+            const expanded = expandedRollNo === group.rollNo;
             return (
               <Card key={group.rollNo}>
-                <div className="flex flex-wrap items-start justify-between gap-3">
+                <button
+                  type="button"
+                  onClick={() => setExpandedRollNo((r) => (r === group.rollNo ? null : group.rollNo))}
+                  className="flex w-full flex-wrap items-start justify-between gap-3 text-left"
+                >
                   <div>
                     <p className="font-medium text-slate-900">
                       {group.rollNo} — {group.name}
@@ -473,9 +483,13 @@ export default function FacultyMentorAlumni() {
                       </p>
                     )}
                   </div>
-                  {group.offers.some((o) => isMissingInfo(o.record)) && <Badge variant="warning">Needs follow-up</Badge>}
-                </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    {group.offers.some((o) => isMissingInfo(o.record)) && <Badge variant="warning">Needs follow-up</Badge>}
+                    {expanded ? <ChevronUp className="h-4 w-4 text-slate-400" /> : <ChevronDown className="h-4 w-4 text-slate-400" />}
+                  </div>
+                </button>
 
+                {expanded && (
                 <div className="mt-3 space-y-2 border-t border-slate-100 pt-3">
                   {group.offers.map((row) => (
                     <div key={row.key} className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-slate-50 p-2.5">
@@ -518,13 +532,16 @@ export default function FacultyMentorAlumni() {
                     </div>
                   ))}
                 </div>
+                )}
 
+                {expanded && (
                 <button
                   onClick={() => setAddingOfferFor(group.offers[0])}
                   className="mt-3 text-xs font-medium text-brand-700 hover:underline"
                 >
                   {group.offers.some((o) => o.record) ? "+ Add another offer" : "+ Add alumni record"}
                 </button>
+                )}
               </Card>
             );
           })}
