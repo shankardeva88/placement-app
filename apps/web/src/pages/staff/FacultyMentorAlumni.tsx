@@ -31,6 +31,21 @@ interface AlumniRow {
   batchYear: number | undefined;
 }
 
+// One card per PERSON instead of one per offer — a multi-offer alumnus
+// used to produce two separate, identical-looking cards with no visible
+// link between them, which is exactly what made it hard to tell "this
+// person has 2 offers and one's incomplete" at a glance. Grouping by
+// rollNo puts every one of their offers under a single header, each still
+// editable on its own.
+interface PersonGroup {
+  rollNo: string;
+  name: string;
+  department: Department | undefined;
+  batchYear: number | undefined;
+  student: Student | null;
+  offers: AlumniRow[];
+}
+
 /** A "placed" alumnus with no offer letter or joining report on file yet is
  * exactly the gap this page exists to close — the alumnus has no login to
  * fill that in themselves, so until their mentor calls them and records it,
@@ -77,7 +92,7 @@ export default function FacultyMentorAlumni() {
 
   const [search, setSearch] = useState("");
   const [batchFilter, setBatchFilter] = useState<number | "">("");
-  const [missingOnly, setMissingOnly] = useState(false);
+  const [activeTab, setActiveTab] = useState<"all" | "followup">("all");
   const [editingId, setEditingId] = useState<string | null>(null);
   // "Graduate a Batch" only ever records one (the best) offer per person —
   // see bestOffer() in graduateBatchLib.ts — so a genuinely multi-offer
@@ -163,22 +178,29 @@ export default function FacultyMentorAlumni() {
 
   const missingCount = useMemo(() => rows.filter((r) => isMissingInfo(r.record)).length, [rows]);
 
-  // >1 here means a genuine multi-offer alumnus (one row per offer, see the
-  // rows memo above) — surfaced on each of their cards so it reads as "2 of
-  // their offers" rather than looking like an accidental duplicate.
-  const rowCountByRollNo = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const r of rows) counts.set(r.rollNo, (counts.get(r.rollNo) ?? 0) + 1);
-    return counts;
+  const groups = useMemo(() => {
+    const byRollNo = new Map<string, PersonGroup>();
+    for (const row of rows) {
+      let group = byRollNo.get(row.rollNo);
+      if (!group) {
+        group = { rollNo: row.rollNo, name: row.name, department: row.department, batchYear: row.batchYear, student: row.student, offers: [] };
+        byRollNo.set(row.rollNo, group);
+      }
+      if (row.student) group.student = row.student;
+      group.offers.push(row);
+    }
+    return Array.from(byRollNo.values()).sort((a, b) => a.rollNo.localeCompare(b.rollNo));
   }, [rows]);
 
-  const filtered = useMemo(() => {
+  const followUpCount = useMemo(() => groups.filter((g) => g.offers.some((o) => isMissingInfo(o.record))).length, [groups]);
+
+  const filteredGroups = useMemo(() => {
     const term = search.trim().toLowerCase();
-    return rows
-      .filter((r) => !batchFilter || r.batchYear === batchFilter)
-      .filter((r) => !missingOnly || isMissingInfo(r.record))
-      .filter((r) => !term || r.rollNo.toLowerCase().includes(term) || r.name.toLowerCase().includes(term));
-  }, [rows, search, batchFilter, missingOnly]);
+    return groups
+      .filter((g) => !batchFilter || g.batchYear === batchFilter)
+      .filter((g) => activeTab !== "followup" || g.offers.some((o) => isMissingInfo(o.record)))
+      .filter((g) => !term || g.rollNo.toLowerCase().includes(term) || g.name.toLowerCase().includes(term));
+  }, [groups, search, batchFilter, activeTab]);
 
   const offersByStudentUid = useMemo(() => {
     const map = new Map<string, Offer[]>();
@@ -252,11 +274,30 @@ export default function FacultyMentorAlumni() {
         subtitle={
           loading
             ? undefined
-            : `${filtered.length} of ${rows.length} alumni${missingCount > 0 ? ` — ${missingCount} missing offer letter / joining report` : ""}`
+            : `${groups.length} alumni (${rows.length} offer${rows.length === 1 ? "" : "s"})${missingCount > 0 ? ` — ${missingCount} missing offer letter / joining report` : ""}`
         }
         icon={Users2}
         gradient="from-slate-500 to-slate-700"
       />
+
+      <div className="mb-4 flex gap-2 border-b border-slate-200">
+        <button
+          onClick={() => setActiveTab("all")}
+          className={`border-b-2 px-3 py-2 text-sm font-medium ${
+            activeTab === "all" ? "border-brand-600 text-brand-700" : "border-transparent text-slate-500 hover:text-slate-700"
+          }`}
+        >
+          All Alumni ({groups.length})
+        </button>
+        <button
+          onClick={() => setActiveTab("followup")}
+          className={`border-b-2 px-3 py-2 text-sm font-medium ${
+            activeTab === "followup" ? "border-brand-600 text-brand-700" : "border-transparent text-slate-500 hover:text-slate-700"
+          }`}
+        >
+          Needs Follow-up ({followUpCount})
+        </button>
+      </div>
 
       {editingRecord && (
         <Card className="mb-6">
@@ -340,88 +381,96 @@ export default function FacultyMentorAlumni() {
               </select>
             </div>
           )}
-          {missingCount > 0 && (
-            <div className="flex items-end">
-              <Button variant="secondary" onClick={() => setMissingOnly((v) => !v)} className="w-full sm:w-auto">
-                {missingOnly ? "Show all" : `Show missing only (${missingCount})`}
-              </Button>
-            </div>
-          )}
         </div>
       </Card>
 
       {loading && <Skeleton className="h-40" />}
 
-      {!loading && rows.length === 0 && <EmptyState icon={Users2} title="No alumni assigned to you yet" />}
+      {!loading && groups.length === 0 && <EmptyState icon={Users2} title="No alumni assigned to you yet" />}
 
-      {!loading && rows.length > 0 && filtered.length === 0 && <EmptyState icon={Search} title="No alumni match these filters" />}
+      {!loading && groups.length > 0 && filteredGroups.length === 0 && (
+        <EmptyState icon={Search} title={activeTab === "followup" ? "Nobody needs follow-up right now" : "No alumni match these filters"} />
+      )}
 
-      {!loading && filtered.length > 0 && (
+      {!loading && filteredGroups.length > 0 && (
         <div className="space-y-3">
-          {filtered.map((row) => (
-            <Card key={row.key}>
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <p className="font-medium text-slate-900">
-                    {row.rollNo} — {row.name}
-                    {(rowCountByRollNo.get(row.rollNo) ?? 0) > 1 && (
-                      <span className="ml-2 text-xs font-normal text-slate-400">(multiple offers)</span>
-                    )}
-                  </p>
-                  <p className="text-sm text-slate-500">
-                    {row.department} · Batch {row.batchYear}
-                  </p>
-                  {row.record && (row.record.companyName || row.record.designation || row.record.ctc != null) && (
-                    <p className="text-sm text-slate-500">
-                      {row.record.companyName}
-                      {row.record.designation ? ` · ${row.record.designation}` : ""}
-                      {row.record.ctc != null ? ` · ${row.record.ctc} LPA` : ""}
+          {filteredGroups.map((group) => {
+            const phone = group.offers.find((o) => o.record?.contactPhone)?.record?.contactPhone || group.student?.studentPhone;
+            const email =
+              group.offers.find((o) => o.record?.contactEmail)?.record?.contactEmail || group.student?.personalEmail || group.student?.email;
+            return (
+              <Card key={group.rollNo}>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <p className="font-medium text-slate-900">
+                      {group.rollNo} — {group.name}
+                      {group.offers.length > 1 && <span className="ml-2 text-xs font-normal text-slate-400">({group.offers.length} offers)</span>}
                     </p>
-                  )}
-                  {(() => {
-                    const phone = row.record?.contactPhone || row.student?.studentPhone;
-                    const email = row.record?.contactEmail || row.student?.personalEmail || row.student?.email;
-                    return (
-                      (phone || email) && (
-                        <p className="mt-0.5 flex items-center gap-1 text-xs text-slate-400">
-                          <Phone className="h-3 w-3" />
-                          {[phone, email].filter(Boolean).join(" · ")}
-                        </p>
-                      )
-                    );
-                  })()}
+                    <p className="text-sm text-slate-500">
+                      {group.department} · Batch {group.batchYear}
+                    </p>
+                    {(phone || email) && (
+                      <p className="mt-0.5 flex items-center gap-1 text-xs text-slate-400">
+                        <Phone className="h-3 w-3" />
+                        {[phone, email].filter(Boolean).join(" · ")}
+                      </p>
+                    )}
+                  </div>
+                  {group.offers.some((o) => isMissingInfo(o.record)) && <Badge variant="warning">Needs follow-up</Badge>}
                 </div>
-                <div className="flex shrink-0 flex-col items-end gap-1.5">
-                  {row.record ? (
-                    <Badge variant={STATUS_BADGE[row.record.placementStatus]}>{STATUS_LABEL[row.record.placementStatus]}</Badge>
-                  ) : (
-                    <Badge variant="neutral">No alumni record</Badge>
-                  )}
-                  {isMissingInfo(row.record) && <Badge variant="warning">Missing details</Badge>}
+
+                <div className="mt-3 space-y-2 border-t border-slate-100 pt-3">
+                  {group.offers.map((row) => (
+                    <div key={row.key} className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-slate-50 p-2.5">
+                      <div>
+                        {row.record ? (
+                          <p className="text-sm text-slate-700">
+                            {row.record.companyName}
+                            {row.record.designation ? ` · ${row.record.designation}` : ""}
+                            {row.record.ctc != null ? ` · ${row.record.ctc} LPA` : ""}
+                          </p>
+                        ) : (
+                          <p className="text-sm text-slate-400">No alumni record yet</p>
+                        )}
+                        <div className="mt-1 flex flex-wrap items-center gap-3">
+                          {row.record?.offerLetterUrl && (
+                            <a href={row.record.offerLetterUrl} target="_blank" rel="noreferrer" className="text-xs font-medium text-brand-600 hover:underline">
+                              Offer letter
+                            </a>
+                          )}
+                          {row.record?.joiningReportUrl && (
+                            <a href={row.record.joiningReportUrl} target="_blank" rel="noreferrer" className="text-xs font-medium text-brand-600 hover:underline">
+                              Joining report
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        {row.record ? (
+                          <Badge variant={STATUS_BADGE[row.record.placementStatus]}>{STATUS_LABEL[row.record.placementStatus]}</Badge>
+                        ) : (
+                          <Badge variant="neutral">No record</Badge>
+                        )}
+                        {isMissingInfo(row.record) && <Badge variant="warning">Missing</Badge>}
+                        {row.record && (
+                          <button onClick={() => setEditingId(row.record!.alumniId)} className="text-xs font-medium text-brand-700 hover:underline">
+                            Update
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              </div>
-              <div className="mt-2 flex flex-wrap items-center gap-3">
-                {row.record?.offerLetterUrl && (
-                  <a href={row.record.offerLetterUrl} target="_blank" rel="noreferrer" className="text-xs font-medium text-brand-600 hover:underline">
-                    View offer letter
-                  </a>
-                )}
-                {row.record?.joiningReportUrl && (
-                  <a href={row.record.joiningReportUrl} target="_blank" rel="noreferrer" className="text-xs font-medium text-brand-600 hover:underline">
-                    View joining report
-                  </a>
-                )}
-                {row.record && (
-                  <button onClick={() => setEditingId(row.record!.alumniId)} className="text-xs font-medium text-brand-700 hover:underline">
-                    Update details
-                  </button>
-                )}
-                <button onClick={() => setAddingOfferFor(row)} className="text-xs font-medium text-brand-700 hover:underline">
-                  {row.record ? "Add another offer" : "Add alumni record"}
+
+                <button
+                  onClick={() => setAddingOfferFor(group.offers[0])}
+                  className="mt-3 text-xs font-medium text-brand-700 hover:underline"
+                >
+                  {group.offers.some((o) => o.record) ? "+ Add another offer" : "+ Add alumni record"}
                 </button>
-              </div>
-            </Card>
-          ))}
+              </Card>
+            );
+          })}
         </div>
       )}
     </div>
