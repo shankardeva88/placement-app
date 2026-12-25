@@ -59,7 +59,11 @@ function isMissingInfo(record: AlumniRecord | null): boolean {
  *    never existed as a live Student record at all, so there's no
  *    mentorMapping to find a mentor through) — these rely entirely on
  *    AlumniRecord.assignedMentorId, set by a coordinator on the Alumni page.
- * Deduped by alumniId so a record matching both ways doesn't show twice. */
+ * Deduped by alumniId so a record matching both ways doesn't show twice —
+ * but NOT deduped by rollNo: a mentee with two offers has two AlumniRecord
+ * rows, and both need their own card (and their own "Update details") so
+ * the mentor can fill in whichever one's offer letter/joining report is
+ * still missing, not just whichever happens to be most recently updated. */
 export default function FacultyMentorAlumni() {
   const { appUser, firebaseUser } = useAuth();
   const mentees = useMyMentees(appUser, firebaseUser?.uid);
@@ -79,14 +83,17 @@ export default function FacultyMentorAlumni() {
     return mentees.map((m) => studentsByUid[m.studentId]).filter((s): s is Student => !!s && !!s.isAlumni);
   }, [mentees, studentsByUid]);
 
-  // Most-recently-updated record per roll number — same dedup rule Alumni.tsx
-  // uses, for the same reason (multi-offer data entry sometimes produces more
-  // than one row per person).
-  const alumniByRollNo = useMemo(() => {
-    const map = new Map<string, AlumniRecord>();
+  // Every record per roll number, not just one — someone with two offers
+  // (two separate companies) genuinely has two AlumniRecord rows, each with
+  // its own offer letter/joining report to chase, so collapsing to "the
+  // most recent one" (like Alumni.tsx's own flat-list view does, which is
+  // fine there since it's just a summary) would silently hide the other
+  // offer from the mentor who needs to update it.
+  const alumniRecordsByRollNo = useMemo(() => {
+    const map = new Map<string, AlumniRecord[]>();
     for (const a of alumni ?? []) {
-      const existing = map.get(a.rollNo);
-      if (!existing || a.updatedAt > existing.updatedAt) map.set(a.rollNo, a);
+      if (!map.has(a.rollNo)) map.set(a.rollNo, []);
+      map.get(a.rollNo)!.push(a);
     }
     return map;
   }, [alumni]);
@@ -95,17 +102,31 @@ export default function FacultyMentorAlumni() {
     const byKey = new Map<string, AlumniRow>();
 
     for (const student of alumniMenteeStudents) {
-      const record = alumniByRollNo.get(student.rollNo) ?? null;
-      const key = record ? record.alumniId : `student:${student.uid}`;
-      byKey.set(key, {
-        key,
-        student,
-        record,
-        rollNo: student.rollNo,
-        name: student.name,
-        department: student.department,
-        batchYear: student.batchYear,
-      });
+      const records = alumniRecordsByRollNo.get(student.rollNo) ?? [];
+      if (records.length === 0) {
+        const key = `student:${student.uid}`;
+        byKey.set(key, {
+          key,
+          student,
+          record: null,
+          rollNo: student.rollNo,
+          name: student.name,
+          department: student.department,
+          batchYear: student.batchYear,
+        });
+        continue;
+      }
+      for (const record of records) {
+        byKey.set(record.alumniId, {
+          key: record.alumniId,
+          student,
+          record,
+          rollNo: student.rollNo,
+          name: student.name,
+          department: student.department,
+          batchYear: student.batchYear,
+        });
+      }
     }
 
     if (firebaseUser) {
@@ -125,11 +146,20 @@ export default function FacultyMentorAlumni() {
     }
 
     return Array.from(byKey.values()).sort((a, b) => a.rollNo.localeCompare(b.rollNo));
-  }, [alumniMenteeStudents, alumniByRollNo, alumni, firebaseUser]);
+  }, [alumniMenteeStudents, alumniRecordsByRollNo, alumni, firebaseUser]);
 
   const batchYears = useMemo(() => Array.from(new Set(rows.map((r) => r.batchYear).filter((y): y is number => y != null))).sort((a, b) => b - a), [rows]);
 
   const missingCount = useMemo(() => rows.filter((r) => isMissingInfo(r.record)).length, [rows]);
+
+  // >1 here means a genuine multi-offer alumnus (one row per offer, see the
+  // rows memo above) — surfaced on each of their cards so it reads as "2 of
+  // their offers" rather than looking like an accidental duplicate.
+  const rowCountByRollNo = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const r of rows) counts.set(r.rollNo, (counts.get(r.rollNo) ?? 0) + 1);
+    return counts;
+  }, [rows]);
 
   const filtered = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -226,6 +256,9 @@ export default function FacultyMentorAlumni() {
                 <div>
                   <p className="font-medium text-slate-900">
                     {row.rollNo} — {row.name}
+                    {(rowCountByRollNo.get(row.rollNo) ?? 0) > 1 && (
+                      <span className="ml-2 text-xs font-normal text-slate-400">(multiple offers)</span>
+                    )}
                   </p>
                   <p className="text-sm text-slate-500">
                     {row.department} · Batch {row.batchYear}
