@@ -156,8 +156,16 @@ export default function FacultyMentorAlumni() {
     }
 
     if (firebaseUser) {
+      // assignedMentorId is set per-offer (see AlumniRecord's doc comment),
+      // but a second offer added later — by hand, or by a coordinator who
+      // didn't re-pick the mentor — often has no assignedMentorId of its
+      // own. Rather than leaving that offer invisible until someone
+      // remembers to assign it individually, treat "any offer for this
+      // roll number assigned to me" as "I own this whole person" and pull
+      // in every offer under that roll number, assigned or not.
+      const rollNosAssignedToMe = new Set((alumni ?? []).filter((a) => a.assignedMentorId === firebaseUser.uid).map((a) => a.rollNo));
       for (const record of alumni ?? []) {
-        if (record.assignedMentorId !== firebaseUser.uid) continue;
+        if (!rollNosAssignedToMe.has(record.rollNo)) continue;
         if (byKey.has(record.alumniId)) continue; // already covered via the mentee match above
         byKey.set(record.alumniId, {
           key: record.alumniId,
