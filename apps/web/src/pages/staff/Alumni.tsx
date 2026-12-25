@@ -684,6 +684,8 @@ function AlumniGroup({
   title,
   records,
   mentorNameById,
+  expanded,
+  onToggle,
   onEdit,
   onDelete,
   onAddOffer,
@@ -691,16 +693,17 @@ function AlumniGroup({
   title: string;
   records: AlumniRecord[];
   mentorNameById: Record<string, string>;
+  expanded: boolean;
+  onToggle: () => void;
   onEdit: (alumniId: string) => void;
   onDelete: (alumniId: string) => void;
   onAddOffer: (record: AlumniRecord) => void;
 }) {
-  const [expanded, setExpanded] = useState(false);
   const placedCount = records.filter((a) => a.placementStatus === "placed").length;
 
   return (
     <Card>
-      <button type="button" onClick={() => setExpanded((v) => !v)} className="flex w-full items-start justify-between gap-4 text-left">
+      <button type="button" onClick={onToggle} className="flex w-full items-start justify-between gap-4 text-left">
         <h3 className="text-base font-semibold text-slate-900">{title}</h3>
         <div className="flex shrink-0 items-center gap-2">
           <Badge variant="brand">
@@ -814,6 +817,10 @@ export default function Alumni() {
   const [companyFilter, setCompanyFilter] = useState("");
   const [duplicatesOnly, setDuplicatesOnly] = useState(false);
   const [viewMode, setViewMode] = useState<"grouped" | "list">("grouped");
+  // Only one company group open at a time — each group used to track its
+  // own expanded state, so opening a new one left every previously-opened
+  // group still expanded on screen instead of collapsing it.
+  const [expandedGroupKey, setExpandedGroupKey] = useState<string | null>(null);
 
   const filtered = useMemo(() => {
     if (!alumni) return null;
@@ -1331,6 +1338,8 @@ export default function Alumni() {
               title={g.key}
               records={g.records}
               mentorNameById={mentorNameById}
+              expanded={expandedGroupKey === g.key}
+              onToggle={() => setExpandedGroupKey((k) => (k === g.key ? null : g.key))}
               onEdit={setEditingId}
               onDelete={handleDelete}
               onAddOffer={setAddingOfferFor}
