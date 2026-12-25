@@ -21,10 +21,12 @@ const labelClass = "mb-1 block text-sm font-medium text-slate-700";
 
 /** Mentee-scoped equivalent of FullStudentReport — same COLUMNS (imported,
  * not duplicated, so the two can never drift apart on which fields are
- * covered), just filtered down to this mentor's own mentees first. No
- * department filter here (unlike the coordinator version): a mentor's
- * mentees are their own roster, not a department-wide pool to slice by
- * department. */
+ * covered), minus "PG Program" (not wanted on this report), just filtered
+ * down to this mentor's own mentees first. No department filter here
+ * (unlike the coordinator version): a mentor's mentees are their own
+ * roster, not a department-wide pool to slice by department. */
+const COLUMNS_FOR_MENTEE_REPORT = COLUMNS.filter((c) => c.header !== "PG Program");
+
 export default function MenteeFullReport() {
   const { appUser, firebaseUser } = useAuth();
   const mentees = useMyMentees(appUser, firebaseUser?.uid);
@@ -77,8 +79,8 @@ export default function MenteeFullReport() {
   function handleDownload() {
     downloadCsv(
       "mentee-full-report.csv",
-      COLUMNS.map((c) => c.header),
-      filtered.map((s) => COLUMNS.map((c) => c.get(s)))
+      COLUMNS_FOR_MENTEE_REPORT.map((c) => c.header),
+      filtered.map((s) => COLUMNS_FOR_MENTEE_REPORT.map((c) => c.get(s)))
     );
   }
 
@@ -170,7 +172,7 @@ export default function MenteeFullReport() {
             <table className="w-full text-left text-sm">
               <thead>
                 <tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
-                  {COLUMNS.map((c) => (
+                  {COLUMNS_FOR_MENTEE_REPORT.map((c) => (
                     <th key={c.header} className="whitespace-nowrap py-2 pr-4">
                       {c.header}
                     </th>
@@ -180,7 +182,7 @@ export default function MenteeFullReport() {
               <tbody className="divide-y divide-slate-100">
                 {filtered.map((s) => (
                   <tr key={s.studentId}>
-                    {COLUMNS.map((c) => {
+                    {COLUMNS_FOR_MENTEE_REPORT.map((c) => {
                       const value = c.get(s);
                       if (c.header === "Placement Status") {
                         return (
