@@ -816,7 +816,8 @@ export default function Alumni() {
   const [statusFilter, setStatusFilter] = useState<AlumniPlacementStatus | "">("");
   const [companyFilter, setCompanyFilter] = useState("");
   const [duplicatesOnly, setDuplicatesOnly] = useState(false);
-  const [viewMode, setViewMode] = useState<"grouped" | "list">("grouped");
+  const [viewMode, setViewMode] = useState<"grouped" | "list" | "mentor">("grouped");
+  const [unassignedOnly, setUnassignedOnly] = useState(false);
   // Only one company group open at a time — each group used to track its
   // own expanded state, so opening a new one left every previously-opened
   // group still expanded on screen instead of collapsing it.
@@ -1077,6 +1078,8 @@ export default function Alumni() {
         // of them have a mentor assigned — any one of them having it means
         // the person has a mentor, so don't only look at the canonical row.
         const assignedMentorId = records.find((r) => r.assignedMentorId)?.assignedMentorId;
+        const contactPhone = records.find((r) => r.contactPhone)?.contactPhone;
+        const contactEmail = records.find((r) => r.contactEmail)?.contactEmail;
         return {
           rollNo,
           alumniId: canonical.alumniId,
@@ -1089,6 +1092,8 @@ export default function Alumni() {
           offerCount: offers.length,
           companiesLabel: offers.map((o) => `${o.companyName}${o.ctc != null ? ` (${o.ctc} LPA)` : ""}`).join("; "),
           assignedMentorId,
+          contactPhone,
+          contactEmail,
         };
       })
       .sort((a, b) => b.batchYear - a.batchYear || a.rollNo.localeCompare(b.rollNo));
@@ -1101,6 +1106,31 @@ export default function Alumni() {
       "alumni-offers-summary.csv",
       ["Roll No", "Name", "No. of Offers", "Companies (Package)"],
       rows.map((r) => [r.rollNo, r.name, r.offerCount, r.companiesLabel])
+    );
+  }
+
+  // One row per person, same source as fullListRows above, just filtered to
+  // "who's assigned to which mentor" instead of placement/offer details —
+  // for a coordinator checking mentor coverage rather than placement status.
+  const mentorListRows = useMemo(() => {
+    if (!fullListRows) return null;
+    return unassignedOnly ? fullListRows.filter((r) => !r.assignedMentorId) : fullListRows;
+  }, [fullListRows, unassignedOnly]);
+
+  function handleDownloadMentorList() {
+    if (!mentorListRows) return;
+    downloadCsv(
+      "alumni-mentor-list.csv",
+      ["Roll No", "Name", "Department", "Batch", "Mentor", "Phone", "Email"],
+      mentorListRows.map((r) => [
+        r.rollNo,
+        r.name,
+        r.department,
+        r.batchYear,
+        r.assignedMentorId ? mentorNameById[r.assignedMentorId] ?? "" : "",
+        r.contactPhone ?? "",
+        r.contactEmail ?? "",
+      ])
     );
   }
 
@@ -1299,11 +1329,25 @@ export default function Alumni() {
                   Download Offers Summary
                 </Button>
                 <Button
-                  variant="secondary"
-                  onClick={() => setViewMode((v) => (v === "grouped" ? "list" : "grouped"))}
+                  variant={viewMode === "grouped" ? "primary" : "secondary"}
+                  onClick={() => setViewMode("grouped")}
                   className="w-full sm:w-auto"
                 >
-                  {viewMode === "grouped" ? "Full list" : "Company-wise"}
+                  Company-wise
+                </Button>
+                <Button
+                  variant={viewMode === "list" ? "primary" : "secondary"}
+                  onClick={() => setViewMode("list")}
+                  className="w-full sm:w-auto"
+                >
+                  Full list
+                </Button>
+                <Button
+                  variant={viewMode === "mentor" ? "primary" : "secondary"}
+                  onClick={() => setViewMode("mentor")}
+                  className="w-full sm:w-auto"
+                >
+                  Mentor list
                 </Button>
               </>
             )}
@@ -1351,6 +1395,55 @@ export default function Alumni() {
             />
           ))}
         </div>
+      ) : viewMode === "mentor" ? (
+        <Card>
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <Button variant="secondary" onClick={() => setUnassignedOnly((v) => !v)} className="!px-2.5 !py-1 text-xs">
+              {unassignedOnly ? "Show all alumni" : "Show unassigned only"}
+            </Button>
+            {mentorListRows && mentorListRows.length > 0 && (
+              <Button variant="secondary" onClick={handleDownloadMentorList} className="!px-2.5 !py-1 text-xs">
+                <Download className="h-3.5 w-3.5" />
+                Download
+              </Button>
+            )}
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[720px] text-left text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">
+                  <th className="py-2 pr-4">Roll No</th>
+                  <th className="py-2 pr-4">Name</th>
+                  <th className="py-2 pr-4">Batch</th>
+                  <th className="py-2 pr-4">Mentor</th>
+                  <th className="py-2 pr-4">Phone</th>
+                  <th className="py-2 pr-4">Email</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {mentorListRows?.map((a) => (
+                  <tr key={a.rollNo}>
+                    <td className="py-2 pr-4 font-medium text-slate-800">{a.rollNo}</td>
+                    <td className="py-2 pr-4 text-slate-600">{a.name}</td>
+                    <td className="py-2 pr-4 text-slate-600">{a.batchYear}</td>
+                    <td className="py-2 pr-4 text-slate-600">
+                      {a.assignedMentorId ? mentorNameById[a.assignedMentorId] ?? "—" : <span className="text-amber-600">Unassigned</span>}
+                    </td>
+                    <td className="py-2 pr-4 text-slate-600">{a.contactPhone ?? "—"}</td>
+                    <td className="py-2 pr-4 text-slate-600">{a.contactEmail ?? "—"}</td>
+                  </tr>
+                ))}
+                {mentorListRows?.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="py-6 text-center text-sm text-slate-400">
+                      No alumni match your search/filters.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </Card>
       ) : (
         // One row per person, all their offers combined — same shape as the
         // Full list on the Alumni Report, just with Edit/Delete since this
