@@ -43,6 +43,14 @@ const STATUS_FILTERS: { value: DriveStatus | ""; label: string }[] = [
 
 const DRIVE_TYPE_OPTIONS: DriveType[] = ["full_time", "internship", "internship_plus_full_time"];
 
+// Which round a drive is CURRENTLY at (the one marked in_progress) — a
+// different question from the drive's own overall status above (a drive
+// can be "ongoing" while sitting at any one of several rounds). Same
+// helper as the coordinator-side Drives page.
+function currentRoundName(drive: Drive): string | null {
+  return drive.rounds?.find((r) => r.status === "in_progress")?.name ?? null;
+}
+
 const inputClass =
   "rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500";
 
@@ -187,6 +195,7 @@ export default function FacultyMentorDrives() {
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<DriveType | "">("");
   const [statusFilter, setStatusFilter] = useState<DriveStatus | "">("");
+  const [roundFilter, setRoundFilter] = useState("");
   const [batchFilter, setBatchFilter] = useState<number | "">("");
 
   const mentees = useMyMentees(appUser, firebaseUser?.uid);
@@ -218,6 +227,15 @@ export default function FacultyMentorDrives() {
     });
   }, []);
 
+  // Every distinct round name in use — round names are free text per drive,
+  // not a fixed set, same as the coordinator-side Drives page.
+  const roundNameOptions = useMemo(() => {
+    if (!drives) return [];
+    const names = new Set<string>();
+    for (const d of drives) for (const r of d.rounds ?? []) names.add(r.name);
+    return Array.from(names).sort((a, b) => a.localeCompare(b));
+  }, [drives]);
+
   // Batch years actually used in eligibility.batchYears — same "built from
   // real data, not a hardcoded list" convention as the coordinator-side
   // Drives page.
@@ -234,6 +252,7 @@ export default function FacultyMentorDrives() {
     return drives.filter((d) => {
       if (typeFilter && d.type !== typeFilter) return false;
       if (statusFilter && d.status !== statusFilter) return false;
+      if (roundFilter && currentRoundName(d) !== roundFilter) return false;
       // Empty batchYears means "no batch restriction" — same convention as
       // the coordinator-side Drives page's batch filter.
       if (batchFilter) {
@@ -243,7 +262,7 @@ export default function FacultyMentorDrives() {
       if (!term) return true;
       return d.companyName.toLowerCase().includes(term) || driveRoleSummary(d).toLowerCase().includes(term);
     });
-  }, [drives, search, typeFilter, statusFilter, batchFilter]);
+  }, [drives, search, typeFilter, statusFilter, roundFilter, batchFilter]);
 
   return (
     <div>
@@ -284,6 +303,16 @@ export default function FacultyMentorDrives() {
             </option>
           ))}
         </select>
+        {roundNameOptions.length > 0 && (
+          <select value={roundFilter} onChange={(e) => setRoundFilter(e.target.value)} className={`${inputClass} sm:w-48`}>
+            <option value="">Currently at any round</option>
+            {roundNameOptions.map((name) => (
+              <option key={name} value={name}>
+                Currently at {name}
+              </option>
+            ))}
+          </select>
+        )}
         {batchYearOptions.length > 0 && (
           <select
             value={batchFilter}
