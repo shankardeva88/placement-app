@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Phone, Search, Users2 } from "lucide-react";
-import type { AlumniRecord, Department, Offer, Student } from "@placement-app/types";
+import type { AlumniPlacementStatus, AlumniRecord, Department, Offer, Student } from "@placement-app/types";
 import { useAuth } from "../../auth/AuthContext";
 import { useStudentsDirectory } from "../../lib/studentsDirectoryLib";
 import { useMyMentees } from "../../lib/menteeFollowUpLib";
@@ -92,6 +92,8 @@ export default function FacultyMentorAlumni() {
 
   const [search, setSearch] = useState("");
   const [batchFilter, setBatchFilter] = useState<number | "">("");
+  const [statusFilter, setStatusFilter] = useState<AlumniPlacementStatus | "">("");
+  const [companyFilter, setCompanyFilter] = useState("");
   const [activeTab, setActiveTab] = useState<"all" | "followup">("all");
   const [editingId, setEditingId] = useState<string | null>(null);
   // "Graduate a Batch" only ever records one (the best) offer per person —
@@ -184,6 +186,16 @@ export default function FacultyMentorAlumni() {
 
   const batchYears = useMemo(() => Array.from(new Set(rows.map((r) => r.batchYear).filter((y): y is number => y != null))).sort((a, b) => b - a), [rows]);
 
+  const statusOptions = useMemo(
+    () => Array.from(new Set(rows.map((r) => r.record?.placementStatus).filter((s): s is AlumniPlacementStatus => !!s))),
+    [rows]
+  );
+
+  const companyOptions = useMemo(
+    () => Array.from(new Set(rows.map((r) => r.record?.companyName).filter((c): c is string => !!c))).sort((a, b) => a.localeCompare(b)),
+    [rows]
+  );
+
   const missingCount = useMemo(() => rows.filter((r) => isMissingInfo(r.record)).length, [rows]);
 
   const groups = useMemo(() => {
@@ -206,9 +218,11 @@ export default function FacultyMentorAlumni() {
     const term = search.trim().toLowerCase();
     return groups
       .filter((g) => !batchFilter || g.batchYear === batchFilter)
+      .filter((g) => !statusFilter || g.offers.some((o) => o.record?.placementStatus === statusFilter))
+      .filter((g) => !companyFilter || g.offers.some((o) => o.record?.companyName === companyFilter))
       .filter((g) => activeTab !== "followup" || g.offers.some((o) => isMissingInfo(o.record)))
       .filter((g) => !term || g.rollNo.toLowerCase().includes(term) || g.name.toLowerCase().includes(term));
-  }, [groups, search, batchFilter, activeTab]);
+  }, [groups, search, batchFilter, statusFilter, companyFilter, activeTab]);
 
   const offersByStudentUid = useMemo(() => {
     const map = new Map<string, Offer[]>();
@@ -358,7 +372,7 @@ export default function FacultyMentorAlumni() {
       )}
 
       <Card className="mb-4">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <label className={labelClass}>Search</label>
             <div className="relative">
@@ -384,6 +398,32 @@ export default function FacultyMentorAlumni() {
                 {batchYears.map((y) => (
                   <option key={y} value={y}>
                     {y}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          {statusOptions.length > 1 && (
+            <div>
+              <label className={labelClass}>Placement status</label>
+              <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as AlumniPlacementStatus | "")} className={inputClass}>
+                <option value="">All statuses</option>
+                {statusOptions.map((s) => (
+                  <option key={s} value={s}>
+                    {STATUS_LABEL[s]}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          {companyOptions.length > 1 && (
+            <div>
+              <label className={labelClass}>Company</label>
+              <select value={companyFilter} onChange={(e) => setCompanyFilter(e.target.value)} className={inputClass}>
+                <option value="">All companies</option>
+                {companyOptions.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
                   </option>
                 ))}
               </select>
