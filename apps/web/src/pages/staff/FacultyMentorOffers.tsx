@@ -82,17 +82,20 @@ function CompanyOffersGroup({
   offers,
   studentsByUid,
   joiningReports,
+  expanded,
+  onToggle,
 }: {
   companyName: string;
   roleSummary: string;
   offers: Offer[];
   studentsByUid: Record<string, Student>;
   joiningReports: Record<string, JoiningReport>;
+  expanded: boolean;
+  onToggle: () => void;
 }) {
-  const [expanded, setExpanded] = useState(false);
   return (
     <Card>
-      <button type="button" onClick={() => setExpanded((v) => !v)} className="flex w-full items-start justify-between gap-4 text-left">
+      <button type="button" onClick={onToggle} className="flex w-full items-start justify-between gap-4 text-left">
         <div>
           <h3 className="text-base font-semibold text-slate-900">{companyName}</h3>
           <p className="text-sm text-slate-500">{roleSummary}</p>
@@ -133,6 +136,10 @@ export default function FacultyMentorOffers() {
   const [statusFilter, setStatusFilter] = useState<OfferStatus | "">("");
   const [batchFilter, setBatchFilter] = useState<number | "">("");
   const [viewMode, setViewMode] = useState<"company" | "student">("company");
+  // Only one company group open at a time — same fix as the coordinator
+  // Offers page: each group used to track its own expanded state, so
+  // opening a new one left every previously-opened group still expanded.
+  const [expandedDriveId, setExpandedDriveId] = useState<string | null>(null);
 
   const mentees = useMyMentees(appUser, firebaseUser?.uid);
   const students = useStudentsDirectory(appUser);
@@ -282,6 +289,8 @@ export default function FacultyMentorOffers() {
               offers={g.offers}
               studentsByUid={studentsByUid}
               joiningReports={joiningReports}
+              expanded={expandedDriveId === g.driveId}
+              onToggle={() => setExpandedDriveId((id) => (id === g.driveId ? null : g.driveId))}
             />
           ))}
         </div>
