@@ -68,11 +68,17 @@ const emptyForm: AlumniInput = {
 // sync.
 export function AlumniForm({
   initial,
+  seed,
   mentors,
   onSubmit,
   onCancel,
 }: {
   initial?: AlumniRecord;
+  // Prefills a brand-new (initial is undefined) form without marking it as
+  // editing an existing record — e.g. FacultyMentorAlumni.tsx's "add
+  // another offer" for a person who already has one AlumniRecord: same
+  // roll/name/department/batch, blank company/offer fields for the new one.
+  seed?: Partial<AlumniInput>;
   // Only mentors in the record's own department make sense to assign — see
   // the filter below. Optional: omitted entirely on pages that don't have a
   // mentor directory loaded.
@@ -100,7 +106,7 @@ export function AlumniForm({
           notes: initial.notes,
           assignedMentorId: initial.assignedMentorId,
         }
-      : emptyForm
+      : { ...emptyForm, ...seed }
   );
   const [submitting, setSubmitting] = useState(false);
 

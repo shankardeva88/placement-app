@@ -4,7 +4,7 @@ import type { AlumniRecord, Department, Student } from "@placement-app/types";
 import { useAuth } from "../../auth/AuthContext";
 import { useStudentsDirectory } from "../../lib/studentsDirectoryLib";
 import { useMyMentees } from "../../lib/menteeFollowUpLib";
-import { useAllAlumni, updateAlumniRecord } from "../../lib/alumniLib";
+import { useAllAlumni, createAlumniRecord, updateAlumniRecord } from "../../lib/alumniLib";
 import type { AlumniInput } from "../../lib/alumniLib";
 import { AlumniForm, STATUS_BADGE, STATUS_LABEL } from "./Alumni";
 import { useToast } from "../../components/ui/Toast";
@@ -75,6 +75,13 @@ export default function FacultyMentorAlumni() {
   const [batchFilter, setBatchFilter] = useState<number | "">("");
   const [missingOnly, setMissingOnly] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  // "Graduate a Batch" only ever records one (the best) offer per person —
+  // see bestOffer() in graduateBatchLib.ts — so a genuinely multi-offer
+  // alumnus still only has one AlumniRecord until someone adds the second
+  // one by hand. Coordinators do that from Alumni.tsx's "Add Alumnus"; this
+  // is the mentor-side equivalent, scoped to one specific row they're
+  // already looking at rather than a blank "add anyone" form.
+  const [addingOfferFor, setAddingOfferFor] = useState<AlumniRow | null>(null);
 
   const studentsByUid = useMemo(() => Object.fromEntries((students ?? []).map((s) => [s.uid, s])), [students]);
 
@@ -178,6 +185,13 @@ export default function FacultyMentorAlumni() {
     setEditingId(null);
   }
 
+  async function handleAddOffer(input: AlumniInput) {
+    if (!firebaseUser) return;
+    await createAlumniRecord(input, firebaseUser.uid);
+    showToast("Offer added");
+    setAddingOfferFor(null);
+  }
+
   const editingRecord = editingId ? alumni?.find((a) => a.alumniId === editingId) : undefined;
 
   return (
@@ -197,6 +211,31 @@ export default function FacultyMentorAlumni() {
         <Card className="mb-6">
           <h3 className="mb-4 text-base font-semibold text-slate-900">Update alumnus details</h3>
           <AlumniForm initial={editingRecord} onSubmit={handleSaveEdit} onCancel={() => setEditingId(null)} />
+        </Card>
+      )}
+
+      {addingOfferFor && (
+        <Card className="mb-6">
+          <h3 className="mb-4 text-base font-semibold text-slate-900">
+            {addingOfferFor.record ? `Add another offer for ${addingOfferFor.name}` : `Add alumni record for ${addingOfferFor.name}`}
+          </h3>
+          {addingOfferFor.record && (
+            <p className="mb-4 text-sm text-slate-500">
+              For a second (or third) offer at a different company — this adds a new record, it doesn't replace the
+              existing one(s).
+            </p>
+          )}
+          <AlumniForm
+            seed={{
+              rollNo: addingOfferFor.rollNo,
+              name: addingOfferFor.name,
+              department: addingOfferFor.department ?? "CSE",
+              batchYear: addingOfferFor.batchYear ?? new Date().getFullYear(),
+              assignedMentorId: firebaseUser?.uid,
+            }}
+            onSubmit={handleAddOffer}
+            onCancel={() => setAddingOfferFor(null)}
+          />
         </Card>
       )}
 
@@ -303,13 +342,14 @@ export default function FacultyMentorAlumni() {
                     View joining report
                   </a>
                 )}
-                {row.record ? (
+                {row.record && (
                   <button onClick={() => setEditingId(row.record!.alumniId)} className="text-xs font-medium text-brand-700 hover:underline">
                     Update details
                   </button>
-                ) : (
-                  <span className="text-xs text-slate-400">No alumni record yet — ask your coordinator to add one.</span>
                 )}
+                <button onClick={() => setAddingOfferFor(row)} className="text-xs font-medium text-brand-700 hover:underline">
+                  {row.record ? "Add another offer" : "Add alumni record"}
+                </button>
               </div>
             </Card>
           ))}
