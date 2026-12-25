@@ -43,6 +43,14 @@ function scrollIntoViewOnMount(node: HTMLDivElement | null) {
 }
 const labelClass = "mb-1 block text-sm font-medium text-slate-700";
 
+// Same definition as FacultyMentorAlumni.tsx's isMissingInfo — a placed
+// alumnus with no offer letter or no joining report on file yet is the one
+// a coordinator still needs to follow up on; unplaced/entrepreneur/higher
+// studies records have no such proof to chase, so they're never "missing".
+function isMissingInfo(record: AlumniRecord): boolean {
+  return record.placementStatus === "placed" && (!record.offerLetterUrl || !record.joiningReportUrl);
+}
+
 const DEPARTMENTS: Department[] = ["CSE", "ECE", "EEE", "MECH", "CIVIL", "IT", "AI&ML", "AI&DS", "CS&BS", "OTHER"];
 const STATUSES: AlumniPlacementStatus[] = ["placed", "unplaced", "entrepreneur", "higher_studies"];
 
@@ -702,6 +710,7 @@ function AlumniGroup({
   onAddOffer: (record: AlumniRecord) => void;
 }) {
   const placedCount = records.filter((a) => a.placementStatus === "placed").length;
+  const missingCount = records.filter(isMissingInfo).length;
 
   return (
     <Card>
@@ -712,6 +721,7 @@ function AlumniGroup({
             {records.length} alumnus{records.length === 1 ? "" : "es"}
           </Badge>
           {placedCount > 0 && placedCount !== records.length && <Badge variant="success">{placedCount} placed</Badge>}
+          {missingCount > 0 && <Badge variant="warning">{missingCount} need follow-up</Badge>}
           {expanded ? <ChevronUp className="h-4 w-4 text-slate-400" /> : <ChevronDown className="h-4 w-4 text-slate-400" />}
         </div>
       </button>
@@ -749,7 +759,10 @@ function AlumniGroup({
                     <p className="mt-0.5 text-xs text-slate-400">Mentor: {mentorNameById[mentorIdByRollNo.get(a.rollNo)!] ?? "—"}</p>
                   )}
                 </div>
-                <Badge variant={STATUS_BADGE[a.placementStatus]}>{STATUS_LABEL[a.placementStatus]}</Badge>
+                <div className="flex shrink-0 items-center gap-2">
+                  <Badge variant={STATUS_BADGE[a.placementStatus]}>{STATUS_LABEL[a.placementStatus]}</Badge>
+                  {isMissingInfo(a) && <Badge variant="warning">Missing</Badge>}
+                </div>
               </div>
               <div className="mt-2 flex items-center gap-3">
                 {a.offerLetterUrl && (
@@ -818,6 +831,7 @@ export default function Alumni() {
   const [statusFilter, setStatusFilter] = useState<AlumniPlacementStatus | "">("");
   const [companyFilter, setCompanyFilter] = useState("");
   const [duplicatesOnly, setDuplicatesOnly] = useState(false);
+  const [followUpOnly, setFollowUpOnly] = useState(false);
   const [viewMode, setViewMode] = useState<"grouped" | "list" | "mentor">("grouped");
   const [unassignedOnly, setUnassignedOnly] = useState(false);
   // Only one company group open at a time — each group used to track its
@@ -900,6 +914,18 @@ export default function Alumni() {
     return filtered.filter((a) => a.placementStatus === "placed" && a.companyName?.trim()).length;
   }, [filtered]);
 
+  // How many placed alumni still have no offer letter and/or no joining
+  // report on file — the thing a coordinator actually needs to chase down,
+  // as opposed to `stats`/`totalOffers` above which are just headcounts.
+  // Always computed off every filtered record regardless of the
+  // followUpOnly toggle below, so the count in the subtitle stays the true
+  // total even while the toggle is narrowing what's on screen.
+  const followUpStats = useMemo(() => {
+    if (!filtered) return null;
+    const missing = filtered.filter(isMissingInfo);
+    return { offers: missing.length, people: new Set(missing.map((a) => a.rollNo)).size };
+  }, [filtered]);
+
   // Company-wise, click-to-expand — same pattern as the staff Offers page:
   // a flat table got hard to scan once a batch had 100+ alumni spread across
   // many companies, and "how many did company X place" meant scrolling and
@@ -917,7 +943,9 @@ export default function Alumni() {
 
   const grouped = useMemo(() => {
     if (!filtered) return null;
-    const source = duplicatesOnly ? filtered.filter((a) => duplicateRollNoSet.has(a.rollNo)) : filtered;
+    const source = (duplicatesOnly ? filtered.filter((a) => duplicateRollNoSet.has(a.rollNo)) : filtered).filter(
+      (a) => !followUpOnly || isMissingInfo(a)
+    );
     const map = new Map<string, AlumniRecord[]>();
     for (const a of source) {
       const key = groupKeyFor(a);
@@ -933,7 +961,7 @@ export default function Alumni() {
         if (aIsBucket && bIsBucket) return STATUS_BUCKET_ORDER.indexOf(a.key) - STATUS_BUCKET_ORDER.indexOf(b.key);
         return a.key.localeCompare(b.key);
       });
-  }, [filtered, duplicatesOnly, duplicateRollNoSet]);
+  }, [filtered, duplicatesOnly, duplicateRollNoSet, followUpOnly]);
 
   // All records per rollNo (unfiltered by the search/dept/etc filters above,
   // since "Add another offer" needs to know about every existing offer for
@@ -1096,6 +1124,7 @@ export default function Alumni() {
         const assignedMentorId = records.find((r) => r.assignedMentorId)?.assignedMentorId;
         const contactPhone = records.find((r) => r.contactPhone)?.contactPhone;
         const contactEmail = records.find((r) => r.contactEmail)?.contactEmail;
+        const needsFollowUp = records.some(isMissingInfo);
         return {
           rollNo,
           alumniId: canonical.alumniId,
@@ -1110,10 +1139,12 @@ export default function Alumni() {
           assignedMentorId,
           contactPhone,
           contactEmail,
+          needsFollowUp,
         };
       })
+      .filter((r) => !followUpOnly || r.needsFollowUp)
       .sort((a, b) => b.batchYear - a.batchYear || a.rollNo.localeCompare(b.rollNo));
-  }, [filtered, duplicatesOnly, duplicateRollNoSet]);
+  }, [filtered, duplicatesOnly, duplicateRollNoSet, followUpOnly]);
 
   function handleDownloadOffersSummary() {
     if (!fullListRows) return;
@@ -1158,7 +1189,11 @@ export default function Alumni() {
         title="Alumni"
         subtitle={
           stats
-            ? `${stats.total} alumni · ${stats.placed} unique placed · ${stats.entrepreneur} entrepreneur · ${stats.higherStudies} higher studies · ${totalOffers ?? 0} total offers`
+            ? `${stats.total} alumni · ${stats.placed} unique placed · ${stats.entrepreneur} entrepreneur · ${stats.higherStudies} higher studies · ${totalOffers ?? 0} total offers${
+                followUpStats && followUpStats.offers > 0
+                  ? ` — ${followUpStats.offers} offer${followUpStats.offers === 1 ? "" : "s"} missing letter/report (${followUpStats.people} ${followUpStats.people === 1 ? "person" : "people"})`
+                  : ""
+              }`
             : undefined
         }
         icon={Users2}
@@ -1395,6 +1430,18 @@ export default function Alumni() {
         </div>
       )}
 
+      {followUpStats && followUpStats.offers > 0 && (viewMode === "grouped" || viewMode === "list") && (
+        <div className="mb-3 flex flex-wrap items-center gap-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          <span>
+            {followUpStats.offers} offer{followUpStats.offers === 1 ? "" : "s"} still missing an offer letter and/or
+            joining report ({followUpStats.people} {followUpStats.people === 1 ? "person" : "people"}).
+          </span>
+          <Button variant="secondary" onClick={() => setFollowUpOnly((v) => !v)} className="!px-2.5 !py-1 text-xs">
+            {followUpOnly ? "Show all alumni" : "Show follow-up needed only"}
+          </Button>
+        </div>
+      )}
+
       {viewMode === "grouped" ? (
         <div className="space-y-4">
           {grouped?.map((g) => (
@@ -1491,7 +1538,10 @@ export default function Alumni() {
                       <td className="py-2 pr-4 text-slate-600">{a.department}</td>
                       <td className="py-2 pr-4 text-slate-600">{a.batchYear}</td>
                       <td className="py-2 pr-4">
-                        <Badge variant={STATUS_BADGE[a.placementStatus]}>{STATUS_LABEL[a.placementStatus]}</Badge>
+                        <div className="flex items-center gap-1.5">
+                          <Badge variant={STATUS_BADGE[a.placementStatus]}>{STATUS_LABEL[a.placementStatus]}</Badge>
+                          {a.needsFollowUp && <Badge variant="warning">Missing</Badge>}
+                        </div>
                       </td>
                       <td className="py-2 pr-4 text-slate-600">
                         {a.placementStatus === "placed" &&
