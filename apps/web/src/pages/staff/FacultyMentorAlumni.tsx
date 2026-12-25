@@ -386,23 +386,21 @@ export default function FacultyMentorAlumni() {
               />
             </div>
           </div>
-          {batchYears.length > 1 && (
-            <div>
-              <label className={labelClass}>Batch</label>
-              <select
-                value={batchFilter}
-                onChange={(e) => setBatchFilter(e.target.value ? Number(e.target.value) : "")}
-                className={inputClass}
-              >
-                <option value="">All batches</option>
-                {batchYears.map((y) => (
-                  <option key={y} value={y}>
-                    {y}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
+          <div>
+            <label className={labelClass}>Batch</label>
+            <select
+              value={batchFilter}
+              onChange={(e) => setBatchFilter(e.target.value ? Number(e.target.value) : "")}
+              className={inputClass}
+            >
+              <option value="">All batches</option>
+              {batchYears.map((y) => (
+                <option key={y} value={y}>
+                  {y}
+                </option>
+              ))}
+            </select>
+          </div>
           {statusOptions.length > 1 && (
             <div>
               <label className={labelClass}>Placement status</label>
