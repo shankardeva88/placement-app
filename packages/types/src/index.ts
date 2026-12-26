@@ -835,6 +835,11 @@ export interface AlumniRecord {
   // a plain link with no separate verification workflow: alumni records are
   // added well after the fact, usually already confirmed one way or another.
   joiningReportUrl?: string;
+  // The company-issued employee ID card, separate from the joining
+  // report/letter above — some companies only hand this out, others give
+  // both, so it's its own optional link rather than overloading
+  // joiningReportUrl.
+  companyIdCardUrl?: string;
   higherStudiesDetails?: string; // e.g. "MS Computer Science, ASU"
   contactPhone?: string;
   contactEmail?: string;

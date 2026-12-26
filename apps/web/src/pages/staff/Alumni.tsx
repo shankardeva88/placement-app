@@ -116,6 +116,7 @@ export function AlumniForm({
           ctc: initial.ctc,
           offerLetterUrl: initial.offerLetterUrl,
           joiningReportUrl: initial.joiningReportUrl,
+          companyIdCardUrl: initial.companyIdCardUrl,
           higherStudiesDetails: initial.higherStudiesDetails,
           contactPhone: initial.contactPhone,
           contactEmail: initial.contactEmail,
@@ -218,7 +219,7 @@ export function AlumniForm({
               className={inputClass}
             />
           </div>
-          <div className="sm:col-span-3 sm:grid sm:grid-cols-2 sm:gap-4">
+          <div className="sm:col-span-3 sm:grid sm:grid-cols-3 sm:gap-4">
             <div>
               <label className={labelClass}>Offer letter link</label>
               <input
@@ -230,12 +231,22 @@ export function AlumniForm({
               />
             </div>
             <div>
-              <label className={labelClass}>Joining report link (optional)</label>
+              <label className={labelClass}>Joining report link</label>
               <input
                 type="url"
                 placeholder="https://drive.google.com/..."
                 value={form.joiningReportUrl ?? ""}
                 onChange={(e) => set("joiningReportUrl", e.target.value)}
+                className={inputClass}
+              />
+            </div>
+            <div>
+              <label className={labelClass}>Company ID card link</label>
+              <input
+                type="url"
+                placeholder="https://drive.google.com/..."
+                value={form.companyIdCardUrl ?? ""}
+                onChange={(e) => set("companyIdCardUrl", e.target.value)}
                 className={inputClass}
               />
             </div>
@@ -785,6 +796,16 @@ function AlumniGroup({
                     View joining report
                   </a>
                 )}
+                {a.companyIdCardUrl && (
+                  <a
+                    href={a.companyIdCardUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-xs font-medium text-brand-600 hover:underline"
+                  >
+                    View company ID card
+                  </a>
+                )}
                 <button onClick={() => onEdit(a.alumniId)} className="text-xs font-medium text-brand-700 hover:underline">
                   Edit
                 </button>
@@ -1088,6 +1109,7 @@ export default function Alumni() {
         a.ctc ?? "",
         a.offerLetterUrl ?? "",
         a.joiningReportUrl ?? "",
+        a.companyIdCardUrl ?? "",
         a.higherStudiesDetails ?? "",
         a.contactPhone ?? "",
         a.contactEmail ?? "",

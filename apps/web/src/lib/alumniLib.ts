@@ -27,6 +27,7 @@ export interface AlumniInput {
   ctc?: number;
   offerLetterUrl?: string;
   joiningReportUrl?: string;
+  companyIdCardUrl?: string;
   higherStudiesDetails?: string;
   contactPhone?: string;
   contactEmail?: string;
@@ -110,6 +111,7 @@ export const ALUMNI_CSV_HEADERS = [
   "CTC",
   "OfferLetterURL",
   "JoiningReportURL",
+  "CompanyIdCardURL",
   "HigherStudiesDetails",
   "ContactPhone",
   "ContactEmail",
@@ -206,6 +208,7 @@ export function parseAlumniCsv(text: string): ParsedAlumniRow[] {
               ctc: ctcRaw ? Number(ctcRaw) : undefined,
               offerLetterUrl: get("OfferLetterURL") || undefined,
               joiningReportUrl: get("JoiningReportURL") || undefined,
+              companyIdCardUrl: get("CompanyIdCardURL") || undefined,
               higherStudiesDetails: get("HigherStudiesDetails") || undefined,
               contactPhone: get("ContactPhone") || undefined,
               contactEmail: get("ContactEmail") || undefined,

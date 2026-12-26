@@ -514,6 +514,11 @@ export default function FacultyMentorAlumni() {
                               Joining report
                             </a>
                           )}
+                          {row.record?.companyIdCardUrl && (
+                            <a href={row.record.companyIdCardUrl} target="_blank" rel="noreferrer" className="text-xs font-medium text-brand-600 hover:underline">
+                              Company ID card
+                            </a>
+                          )}
                         </div>
                       </div>
                       <div className="flex shrink-0 items-center gap-2">
