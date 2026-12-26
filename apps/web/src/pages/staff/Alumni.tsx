@@ -251,6 +251,20 @@ export function AlumniForm({
               />
             </div>
           </div>
+          <div className="sm:col-span-3 flex items-center justify-between gap-3 rounded-lg border border-dashed border-slate-300 bg-white px-3 py-2">
+            <p className="text-xs text-slate-500">
+              Every mentor uploads the files they collect from mentees (offer letters, joining proof, ID cards) into
+              this one shared folder — open it to grab the file, then paste its share link above.
+            </p>
+            <a
+              href="https://drive.google.com/drive/folders/1MP8fSsyO3XZATX6idshlhHhJHo1Mrnfh?usp=drive_link"
+              target="_blank"
+              rel="noreferrer"
+              className="shrink-0 text-xs font-medium text-brand-700 hover:underline"
+            >
+              Open shared mentee files folder
+            </a>
+          </div>
         </div>
       )}
 
