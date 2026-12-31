@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, BadgeCheck, ExternalLink, Pencil, Power, Trash2, User } from "lucide-react";
+import { ArrowLeft, BadgeCheck, ChevronDown, ChevronUp, ExternalLink, Pencil, Power, Trash2, User } from "lucide-react";
 import { ref, onValue } from "firebase/database";
 import { db } from "../../firebase/config";
 import { DB_NODES } from "@placement-app/types";
@@ -308,6 +308,37 @@ function SectionCard({ title, children }: { title: string; children: ReactNode }
     <Card className="mb-4">
       <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500">{title}</h3>
       <dl className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">{children}</dl>
+    </Card>
+  );
+}
+
+// Training Attendance and Applications can both run long (every batch's
+// full session history, every drive a student has ever applied to) on a
+// page that's already a long scroll of sections — collapsed by default so
+// a coordinator isn't forced past a wall of day-strips/round-progress just
+// to reach Offers/Mock Interview Performance below.
+function CollapsibleCard({
+  title,
+  badge,
+  defaultExpanded = false,
+  children,
+}: {
+  title: string;
+  badge?: ReactNode;
+  defaultExpanded?: boolean;
+  children: ReactNode;
+}) {
+  const [expanded, setExpanded] = useState(defaultExpanded);
+  return (
+    <Card className="mb-4">
+      <button type="button" onClick={() => setExpanded((v) => !v)} className="flex w-full items-center justify-between gap-4 text-left">
+        <h3 className="text-sm font-semibold uppercase tracking-wide text-slate-500">{title}</h3>
+        <div className="flex shrink-0 items-center gap-2">
+          {badge}
+          {expanded ? <ChevronUp className="h-4 w-4 text-slate-400" /> : <ChevronDown className="h-4 w-4 text-slate-400" />}
+        </div>
+      </button>
+      {expanded && <div className="mt-3">{children}</div>}
     </Card>
   );
 }
@@ -680,8 +711,16 @@ export default function StudentDetail() {
             )}
           </Card>
 
-          <Card className="mb-4">
-            <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500">Training Attendance</h3>
+          <CollapsibleCard
+            title="Training Attendance"
+            badge={
+              studentTrainingBatches.length > 0 && (
+                <Badge variant="neutral">
+                  {studentTrainingBatches.length} batch{studentTrainingBatches.length === 1 ? "" : "es"}
+                </Badge>
+              )
+            }
+          >
             {allTrainingBatches === null || allTrainingSessions === null ? (
               <p className="text-sm text-slate-500">Loading…</p>
             ) : studentTrainingBatches.length === 0 ? (
@@ -733,10 +772,12 @@ export default function StudentDetail() {
                 })}
               </div>
             )}
-          </Card>
+          </CollapsibleCard>
 
-          <Card className="mb-4">
-            <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500">Applications</h3>
+          <CollapsibleCard
+            title="Applications"
+            badge={applications.length > 0 && <Badge variant="neutral">{applications.length}</Badge>}
+          >
             {applications.length === 0 ? (
               <p className="text-sm text-slate-500">No applications yet.</p>
             ) : (
@@ -752,7 +793,7 @@ export default function StudentDetail() {
                 ))}
               </ul>
             )}
-          </Card>
+          </CollapsibleCard>
 
           <Card>
             <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500">Offers</h3>
