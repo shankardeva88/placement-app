@@ -61,6 +61,7 @@ export const COLUMNS: { header: string; get: (s: Student) => string | number }[]
   { header: "Batch Year", get: (s) => s.batchYear },
   { header: "Current Semester", get: (s) => s.currentSemester },
   { header: "CGPA", get: (s) => s.cgpa },
+  { header: "Entrance Rank", get: (s) => (s.entranceRank ? `${s.entranceType ? `${s.entranceType}: ` : ""}${s.entranceRank}` : "") },
   { header: "Semester-wise SGPA", get: (s) => formatSgpa(s.semesterWiseSgpa) },
   { header: "Active Backlogs", get: (s) => s.activeBacklogs },
   { header: "10th %", get: (s) => s.tenthPercentage ?? "" },
