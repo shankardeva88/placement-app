@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
-import { IdCard, Plus, X, Pencil, BadgeCheck } from "lucide-react";
-import type { BloodGroup, EntranceExamType, Gender } from "@placement-app/types";
+import { IdCard, Plus, X, Pencil, BadgeCheck, Eye, Printer } from "lucide-react";
+import type { BloodGroup, EntranceExamType, Gender, Student } from "@placement-app/types";
 import { useAuth } from "../auth/AuthContext";
 import { updatePersonalDetails } from "../lib/personalDetailsActions";
 import { useToast } from "../components/ui/Toast";
@@ -61,6 +61,216 @@ function ViewOrEdit({ editing, display, children }: { editing: boolean; display:
 function toDateInputValue(ts?: number): string {
   if (!ts) return "";
   return new Date(ts).toISOString().slice(0, 10);
+}
+
+function fmt(v?: string | number | null): string {
+  return v === undefined || v === null || v === "" ? "—" : String(v);
+}
+
+function yesNo(v?: boolean): string {
+  return v ? "Yes" : "No";
+}
+
+function PRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <p className="text-[10px] uppercase tracking-wide text-slate-400">{label}</p>
+      <p className="text-sm text-slate-800">{value}</p>
+    </div>
+  );
+}
+
+function PSection({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="mt-5 break-inside-avoid">
+      <h2 className="border-b border-slate-300 pb-1 text-xs font-bold uppercase tracking-widest text-slate-600">{title}</h2>
+      <div className="mt-2 grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">{children}</div>
+    </div>
+  );
+}
+
+/** A single, neatly laid-out A4 sheet of everything on a student's record —
+ * for handing to a company at an interview or filing a physical copy,
+ * situations where the full editable form (built for on-screen filling,
+ * not reading at a glance) doesn't work. Print styling is scoped to this
+ * sheet alone (#profile-sheet) so the rest of the app stays out of the
+ * printed/PDF output entirely. */
+function ProfileSheet({ student, onClose }: { student: Student; onClose: () => void }) {
+  const educationRows: { label: string; pct?: number; school?: string; board?: string; year?: number }[] = [
+    { label: "10th", pct: student.tenthPercentage, school: student.tenthSchool, board: student.tenthBoard, year: student.tenthYearOfPassing },
+    { label: "12th", pct: student.twelfthPercentage, school: student.twelfthSchool, board: student.twelfthBoard, year: student.twelfthYearOfPassing },
+  ];
+  if (student.diplomaPercentage || student.diplomaSchool) {
+    educationRows.push({
+      label: "Diploma",
+      pct: student.diplomaPercentage,
+      school: student.diplomaSchool,
+      board: student.diplomaBoard,
+      year: student.diplomaYearOfPassing,
+    });
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 p-4 print:bg-white print:p-0">
+      <style>{`
+        @media print {
+          body * { visibility: hidden; }
+          #profile-sheet, #profile-sheet * { visibility: visible; }
+          #profile-sheet { position: absolute; inset: 0; margin: 0; width: auto; box-shadow: none; }
+          @page { size: A4; margin: 14mm; }
+        }
+      `}</style>
+
+      <div className="mx-auto flex w-[210mm] max-w-full justify-end gap-2 pb-3 print:hidden">
+        <Button variant="secondary" onClick={() => window.print()}>
+          <Printer className="h-4 w-4" />
+          Print / Save as PDF
+        </Button>
+        <Button variant="secondary" onClick={onClose}>
+          <X className="h-4 w-4" />
+          Close
+        </Button>
+      </div>
+
+      <div
+        id="profile-sheet"
+        className="mx-auto w-[210mm] max-w-full rounded-lg bg-white p-[14mm] text-slate-900 shadow-xl print:rounded-none print:p-0 print:shadow-none"
+      >
+        <div className="flex items-center gap-4 border-b-2 border-slate-800 pb-4">
+          <Avatar photoUrl={student.photoUrl} name={student.name} size="lg" />
+          <div>
+            <h1 className="text-2xl font-bold text-slate-900">{student.name}</h1>
+            <p className="text-sm text-slate-600">
+              {student.rollNo} · {student.department}
+              {student.pgProgram ? ` (${student.pgProgram})` : ""} · Batch {student.batchYear} · Semester {student.currentSemester}
+            </p>
+            <p className="mt-1 text-sm text-slate-600">
+              {[student.email, student.studentPhone, student.personalEmail].filter(Boolean).join("  ·  ")}
+            </p>
+          </div>
+        </div>
+
+        <PSection title="Academic record">
+          <PRow label="CGPA" value={fmt(student.cgpa)} />
+          <PRow label="Active backlogs" value={fmt(student.activeBacklogs)} />
+          <PRow
+            label="Entrance rank"
+            value={student.entranceRank ? `${student.entranceType ? `${student.entranceType}: ` : ""}${student.entranceRank}` : "—"}
+          />
+          {student.backlogHistory && <PRow label="Backlog history" value={student.backlogHistory} />}
+        </PSection>
+
+        <PSection title="Education">
+          {educationRows.map((r) => (
+            <PRow
+              key={r.label}
+              label={r.label}
+              value={r.pct || r.school ? `${fmt(r.pct)}%${r.school ? ` · ${r.school}` : ""}${r.board ? ` (${r.board})` : ""}${r.year ? ` · ${r.year}` : ""}` : "—"}
+            />
+          ))}
+        </PSection>
+
+        <PSection title="Contact & address">
+          <PRow label="Student phone" value={fmt(student.studentPhone)} />
+          <PRow label="Personal email" value={fmt(student.personalEmail)} />
+          <PRow label="Parent / guardian" value={fmt(student.parentName)} />
+          <PRow label="Parent phone" value={fmt(student.parentPhone)} />
+          <PRow label="Alternate phone" value={fmt(student.alternatePhone)} />
+          <PRow
+            label="Address"
+            value={fmt([student.address, student.city, student.state, student.pincode].filter(Boolean).join(", "))}
+          />
+        </PSection>
+
+        <PSection title="Personal details">
+          <PRow label="Date of birth" value={student.dateOfBirth ? new Date(student.dateOfBirth).toLocaleDateString() : "—"} />
+          <PRow label="Gender" value={fmt(student.gender)} />
+          <PRow label="Blood group" value={fmt(student.bloodGroup)} />
+        </PSection>
+
+        {(student.linkedinUrl || student.githubUrl || student.portfolioUrl) && (
+          <PSection title="Professional links">
+            <PRow label="LinkedIn" value={fmt(student.linkedinUrl)} />
+            <PRow label="GitHub" value={fmt(student.githubUrl)} />
+            <PRow label="Portfolio" value={fmt(student.portfolioUrl)} />
+          </PSection>
+        )}
+
+        {(student.leetcodeUrl || student.hackerrankUrl || student.codechefUrl || student.gfgUrl || student.vedicDevUrl || student.primaryLanguage) && (
+          <PSection title="Coding profiles">
+            <PRow label="Primary language" value={fmt(student.primaryLanguage)} />
+            <PRow label="LeetCode" value={fmt(student.leetcodeUrl)} />
+            <PRow label="HackerRank" value={fmt(student.hackerrankUrl)} />
+            <PRow label="CodeChef" value={fmt(student.codechefUrl)} />
+            <PRow label="GeeksforGeeks" value={fmt(student.gfgUrl)} />
+            <PRow label="Vedic.dev" value={fmt(student.vedicDevUrl)} />
+          </PSection>
+        )}
+
+        <PSection title="Skills">
+          <div className="sm:col-span-2">
+            <p className="text-sm text-slate-800">{student.skills && student.skills.length > 0 ? student.skills.join(", ") : "—"}</p>
+          </div>
+        </PSection>
+
+        {student.certifications && student.certifications.length > 0 && (
+          <PSection title="Certifications">
+            <div className="sm:col-span-2 space-y-1">
+              {student.certifications.map((c, i) => (
+                <p key={i} className="text-sm text-slate-800">
+                  {c.name}
+                  {c.url ? ` — ${c.url}` : ""}
+                </p>
+              ))}
+            </div>
+          </PSection>
+        )}
+
+        {student.projects && student.projects.length > 0 && (
+          <PSection title="Projects">
+            <div className="sm:col-span-2 space-y-2">
+              {student.projects.map((p, i) => (
+                <div key={i}>
+                  <p className="text-sm font-semibold text-slate-800">{p.title}</p>
+                  {p.description && <p className="text-sm text-slate-700">{p.description}</p>}
+                  <p className="text-xs text-slate-500">
+                    {[p.techUsed, p.url].filter(Boolean).join(" · ")}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </PSection>
+        )}
+
+        <PSection title="Job preferences">
+          <PRow label="Willing to relocate" value={yesNo(student.jobPreferences?.willingToRelocate)} />
+          <PRow label="Preferred locations" value={fmt(student.jobPreferences?.preferredLocations)} />
+          <PRow label="Willing anywhere in India" value={yesNo(student.jobPreferences?.willingAnywhereInIndia)} />
+          <PRow label="Willing night/rotational shifts" value={yesNo(student.jobPreferences?.willingNightShifts)} />
+          <PRow label="Willing to sign bond" value={yesNo(student.jobPreferences?.willingToSignBond)} />
+          <PRow label="Max bond period" value={fmt(student.jobPreferences?.maxBondPeriod)} />
+          <PRow label="Willing non-dev role" value={yesNo(student.jobPreferences?.willingNonDevRole)} />
+          <PRow label="Willing short-notice interviews" value={yesNo(student.jobPreferences?.willingShortNoticeInterviews)} />
+        </PSection>
+
+        {(student.languageSkills?.japaneseCertified || student.languageSkills?.otherForeignLanguages) && (
+          <PSection title="Languages">
+            <PRow label="Japanese certified" value={yesNo(student.languageSkills?.japaneseCertified)} />
+            <PRow label="Japanese proficiency" value={fmt(student.languageSkills?.japaneseProficiencyLevel)} />
+            <PRow label="Other foreign languages" value={fmt(student.languageSkills?.otherForeignLanguages)} />
+          </PSection>
+        )}
+
+        {student.resumeUrl && (
+          <PSection title="Resume">
+            <div className="sm:col-span-2">
+              <p className="break-all text-sm text-slate-800">{student.resumeUrl}</p>
+            </div>
+          </PSection>
+        )}
+      </div>
+    </div>
+  );
 }
 
 /** Roll No / Name / College Email / current education — none of this is
@@ -196,6 +406,7 @@ export default function PersonalDetails() {
 
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [showProfile, setShowProfile] = useState(false);
 
   // Defaults to edit mode for a student filling this in for the first time
   // (profileComplete false), view mode for everyone reviewing what's
@@ -393,6 +604,10 @@ export default function PersonalDetails() {
                 Edit
               </Button>
             )}
+            <Button type="button" variant="secondary" onClick={() => setShowProfile(true)}>
+              <Eye className="h-4 w-4" />
+              Show Profile
+            </Button>
           </div>
           {error && <p className="text-sm text-red-600">{error}</p>}
 
@@ -1089,6 +1304,8 @@ export default function PersonalDetails() {
           </Section>
         </form>
       </Card>
+
+      {showProfile && student && <ProfileSheet student={student} onClose={() => setShowProfile(false)} />}
     </div>
   );
 }
