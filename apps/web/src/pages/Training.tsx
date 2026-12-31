@@ -226,7 +226,7 @@ function TrainingBatchCard({
         </div>
       </button>
 
-      {sortedSessions.length > 0 && (
+      {expanded && sortedSessions.length > 0 && (
         <div className="mt-3 flex flex-wrap items-end gap-x-2 gap-y-2">
           {sortedSessions.map(({ session, attendance }) => (
             <div
